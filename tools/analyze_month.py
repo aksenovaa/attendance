@@ -44,7 +44,9 @@ def main() -> None:
     )
     for r in con.execute(query, (run_id,)):
         total = r["total"] or 0
-        print(f"  {r['shop']:<7} {min_to_hm(total):>9}  рабочих дней: {r['days']}")
+        print(
+            f"  {(r['shop'] or 'NULL'):<7} {min_to_hm(total):>9}  рабочих дней: {r['days']}"
+        )
 
     print("\n=== По сотрудникам (прошедшие дни) ===")
     query = (
@@ -59,7 +61,7 @@ def main() -> None:
     for r in con.execute(query, (run_id, args.today)):
         total = r["total"] or 0
         print(
-            f"  {r['shop']:<7} {r['name']:<25} {min_to_hm(total):>9}"
+            f"  {(r['shop'] or 'NULL'):<7} {r['name']:<25} {min_to_hm(total):>9}"
             f"  дней: {r['worked']:>2}  отпуск: {r['vac']:>2}"
         )
 
