@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import csv
 import re
+import sys
 from pathlib import Path
 
-OURS = Path("out/2026-10.Полный табель.csv")
-GOLDEN = Path("data/golden/10.2026.Полный табель.csv")
+_month = sys.argv[sys.argv.index("--month") + 1] if "--month" in sys.argv else "2026-10"
+_y, _m = _month.split("-")
+OURS = Path(f"out/{_month}.Полный табель.csv")
+GOLDEN = Path(f"data/golden/{int(_m):02d}.{_y}.Полный табель.csv")
 TOLERANCE_MIN = 1  # допуск по минутам для строк без метки
 
 
