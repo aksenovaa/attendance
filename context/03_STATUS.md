@@ -624,3 +624,12 @@ paper_only/часы поверх Выходного → генерация по 
 >120 мин и поверх Отпуска → очередь. compare_paper переписан: категории
 match/keep_workly/workly_only(инфо)/conflict/paper_only; расхождения = conflict+paper_only+Отпуск.
 Ожидание после применения: 11 сгенерированных дней, расхождений 0.
+
+## Обновление 01.12.2026 — UX контура операций (docs/UX.md)
+Решение: вариант B — multipage-воркспейсы поверх существующих CLI (тонкая оболочка).
+Принципы: черновик->превью->confirm->ledger; source-badge и replace/append; empty-guard ростера;
+тоталы из Python; resume+batch limit для write-back; чек-лист-гейт закрытия месяца;
+цветовой код бумаги; keyboard/bulk-paste. Фазы P1 Правки+Ростер, P2 Бумага+арбитраж,
+P3 Write-back+Журнал, P4 чек-лист+Статус. Спецификация: docs/UX.md.
+P0-арбитраж применён: 11 дней paper_adj, расхождений 0, keep_workly 48, workly_only 25 (инфо);
+offset 3437:54/294 дня. Ноябрь готов к решению по write-back и приёмке.
