@@ -50,7 +50,7 @@ def main() -> None:
             continue
         cout = (hm_to_min(row["cin"]) + hm_to_min(it["hours"])) % DAY_MIN
         lines.append(
-            f"{it['employee']};{it['day']};{min_to_hm(row['cin'])};{min_to_hm(cout)};"
+            f"{it['employee']};{it['day']};{row['cin']};{min_to_hm(cout)};"
             f"{it['hours']};set;{it['confidence']};scan:2026-11_offset_matrix;"
             f"уход = приход Workly + часы матрицы"
         )
