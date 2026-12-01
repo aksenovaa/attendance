@@ -83,7 +83,9 @@ class WorklyClient:
             time.sleep(wait)
         self._last_call = time.monotonic()
 
-    def get(self, path: str, **params: Any) -> dict[str, Any]:
+    def get(
+        self, path: str, timeout: int | None = None, **params: Any
+    ) -> dict[str, Any]:
         for attempt in range(5):
             self._throttle()
             token = self._auth()
@@ -91,7 +93,7 @@ class WorklyClient:
                 f"{self.s.base_url}/{path.lstrip('/')}",
                 headers={"authorization": f"Bearer {token}"},
                 params=params,
-                timeout=self.s.timeout,
+                timeout=timeout or self.s.timeout,
             )
             if resp.status_code == 401 and attempt == 0:
                 self._auth(force=True)
@@ -130,7 +132,9 @@ class WorklyClient:
             page += 1
         return items
 
-    def post(self, path: str, payload: dict[str, Any]) -> dict[str, Any]:
+    def post(
+        self, path: str, payload: dict[str, Any], timeout: int | None = None
+    ) -> dict[str, Any]:
         self._throttle()
         token = self._auth()
         resp = self._session.post(

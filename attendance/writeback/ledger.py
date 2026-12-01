@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 from .models import LedgerEntry
@@ -48,3 +48,27 @@ def now_iso() -> str:
     from zoneinfo import ZoneInfo
 
     return datetime.now(ZoneInfo("Europe/Moscow")).isoformat()
+
+
+def append_writeback_entry(
+    path: Path,
+    run_id: str,
+    employee_id: int,
+    event_time: str,
+    code: int,
+    reason: str,
+    source: str,
+) -> None:
+    """Добавляет одну запись в writeback ledger."""
+    entry = {
+        "run_id": run_id,
+        "employee_id": employee_id,
+        "event_time": event_time,
+        "code": code,
+        "reason": reason,
+        "source": source,
+        "ts": datetime.now(tz=UTC).isoformat(timespec="seconds"),
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(entry, ensure_ascii=False) + "\n")

@@ -629,7 +629,7 @@ def cmd_synth_matrix(args: argparse.Namespace) -> None:
     days = [MatrixDay(day=x["day"], hours=hm_to_min(x["hours"])) for x in data["days"]]
     profile_in = hm_to_min(args.profile_in)
     corrs = build_corrections(eid, args.month, days, profile_in=profile_in)
-    save(con, args.month, corrs, source="synth_paper")
+    save(con, args.month, corrs, source=f"synth_paper:{eid}")
     print(f"synth-matrix: {len(corrs)} правок для {key} ({args.month})")
 
 
