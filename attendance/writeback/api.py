@@ -16,15 +16,34 @@ POST_TIMEOUT = 90
 LOCATION_DEFAULT = 29384
 
 
+_CACHE: dict[str, list[dict]] = {}
+
+
+def _day_events(client: WorklyClient, employee_id: int, day: str) -> list[dict]:
+    import calendar
+
+    key = day[:7]
+    if key not in _CACHE:
+        y, m = (int(x) for x in key.split("-"))
+        last = calendar.monthrange(y, m)[1]
+        _CACHE[key] = client.get_all(
+            "reports/inouts", start_date=f"{key}-01", end_date=f"{key}-{last:02d}"
+        )
+    return [
+        it
+        for it in _CACHE[key]
+        if int(it.get("employee_id", -1)) == employee_id
+        and str(it.get("event_full_date", "")).startswith(day)
+    ]
+
+
 def _event_exists(client: WorklyClient, ins: Insert) -> bool:
     day = ins.event_time.strftime("%Y-%m-%d")
-    stamp = ins.event_time.strftime("%Y-%m-%d %H:%M:%S")
-    items = client.get_all(
-        "reports/inouts", start_date=day, end_date=day, ids=[ins.employee_id]
-    )
+    hm = ins.event_time.strftime("%H:%M")
     return any(
-        it.get("event_full_date") == stamp and int(it.get("event_code", -1)) == ins.code
-        for it in items
+        int(it.get("event_code", -1)) == ins.code
+        and str(it.get("event_full_date", ""))[11:16] == hm
+        for it in _day_events(client, ins.employee_id, day)
     )
 
 

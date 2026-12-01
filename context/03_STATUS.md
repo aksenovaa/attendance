@@ -608,3 +608,11 @@ Write-back ноября применён: 170 событий (169 отправл
 Создан tools/compare_paper.py: сверка сумм и дней с допуском R7 ±30 мин, категории
 match/paper_only/workly_only/conflict, low-ячейки в итог не входят (П2).
 Назначение: воспроизводимая таблица расхождений бумага↔Workly вместо ручной сверки.
+
+## Обновление 01.12.2026 — ретро S3 и бэклог переделок
+Критический разбор чата: ошибки schema-guessing (SQL/сигнатуры), затирания corrections по source,
+обнуление shop пустым roster-apply, боевой write без тестовой сущности, преждевременные «закрыто».
+Бэклог: P0 _event_exists без ids (исправлено), арбитраж бумаги по правилам Андрея 01.12
+(≤120 мин keep Workly; paper_only генерировать; per-employee политика), planner по спеке минимальных вставок;
+P1 roster-apply guard, corrections --append, make schema, dedup контекста; P2 UI частых операций,
+golden ноября через accept_golden. docs/SCHEMA.md создан как источник истины для SQL.
