@@ -264,6 +264,9 @@ def main() -> None:
     p_wa.add_argument("--month", required=True)
     p_wa.add_argument("--confirm", action="store_true")
     p_wa.set_defaults(func=cmd_writeback_apply)
+    p_wa.add_argument(
+        "--limit", type=int, default=0, help="батч-лимит вставок (0 = все)"
+    )
 
     p_va = sub.add_parser("vacation-add")
     p_va.add_argument("--employee")
@@ -579,6 +582,9 @@ def cmd_writeback_plan(args: argparse.Namespace) -> None:
     print(
         f"writeback-plan {args.month}: run_id={plan_result.run_id}, вставок={len(plan_result)}"
     )
+    for eid, day, why in plan_result.not_pushable:
+        print(f"  not_pushable emp={eid} {day}: {why}")
+    print(f"not_pushable: {len(plan_result.not_pushable)}")
     for ins in plan_result:
         kind = "in " if ins.code == 0 else "out"
         print(
@@ -606,7 +612,11 @@ def cmd_writeback_apply(args: argparse.Namespace) -> None:
     if not args.confirm:
         print("dry-run: ничего не отправлено. Повторите с --confirm.")
         return
-    apply(plan_result.inserts, settings, plan_result.run_id)
+    inserts = plan_result.inserts
+    if args.limit:
+        inserts = inserts[: args.limit]
+        print(f"батч-лимит: {len(inserts)} из {len(plan_result.inserts)}")
+    apply(inserts, settings, plan_result.run_id)
 
 
 def cmd_synth_matrix(args: argparse.Namespace) -> None:

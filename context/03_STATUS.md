@@ -633,3 +633,17 @@ match/keep_workly/workly_only(инфо)/conflict/paper_only; расхожден�
 P3 Write-back+Журнал, P4 чек-лист+Статус. Спецификация: docs/UX.md.
 P0-арбитраж применён: 11 дней paper_adj, расхождений 0, keep_workly 48, workly_only 25 (инфо);
 offset 3437:54/294 дня. Ноябрь готов к решению по write-back и приёмке.
+
+## Обновление 01.12.2026 — write-back ноября возобновлён и завершён
+Фиксы: мусорные кавычки в test_writeback_planner; POST timeout=90 в writeback/api.py.
+Батчи по 25 с контрольным pull; existence-check обеспечивает возобновление без дублей.
+not_pushable=16 зафиксирован: дни с изменёнными временами (API только добавление);
+ФОТ-истина = утверждённый табель; правка регистра — только вручную в UI Workly.
+После завершения: план=0, compare=0, отчёты пересобраны; ноябрь готов к accept_golden.
+
+## Обновление 01.12.2026 — скорость write-back и фиксы timeout/RUF015
+Причина stalls: тело post осталось timeout=self.s.timeout (отступ не совпал с патчем) → 30 с;
+заменено на timeout=timeout or self.s.timeout (POST_TIMEOUT=90 применяется).
+Цикл батчей без pull между итерациями (existence-check кэширует месяц), стоп по «отправлено 0»;
+один финальный pull+build. RUF015 в тесте закрыт (next(iter(...))).
+Диагностика трёх «зависших» вставок: live-регистра vs events_raw (вывод в чате).

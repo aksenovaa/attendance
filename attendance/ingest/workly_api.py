@@ -144,7 +144,7 @@ class WorklyClient:
                 "content-type": "application/json",
             },
             json=payload,
-            timeout=self.s.timeout,
+            timeout=timeout or self.s.timeout,
         )
         if not resp.ok:
             print(

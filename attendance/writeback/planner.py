@@ -1,16 +1,19 @@
-"""Планировщик вставок для write-back.
+"""Планировщик минимальных вставок (спека 02_API_DATA, v2 01.12.2026).
 
-Вставляет события только для дней с искусственными данными (правки/реконструкции/синтез),
-где утверждённый табель имеет часы, а Workly их не имеет.
-
-НЕ вставляет для дней R2 (ждут скан) — это противоречит правилу R2.
+API умеет только добавление. Правила:
+- Workly пусто + утверждённая пара -> in+out;
+- Workly только in + утверждённый out -> out;
+- Workly только out + утверждённый cin -> in;
+- времена Workly расходятся с утверждёнными -> not_pushable (документируемое
+  расхождение; исправить можно только удалением/правкой в UI Workly вручную);
+- мультипары, дни без утверждённых часов и source='api' -> не трогаем.
 """
 
 from __future__ import annotations
 
 import sqlite3
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from ..merge import FinalRow
@@ -19,71 +22,69 @@ from .models import Insert, InsertPlan
 TZ = ZoneInfo("Europe/Moscow")
 
 
-def plan(
-    con: sqlite3.Connection,
-    month: str,
-    rows: list[FinalRow],
-) -> InsertPlan:
-    """Планирует вставки для приведения Workly к утверждённому табелю.
-
-    Вставки только для дней с искусственными данными (синтез/реконструкция),
-    где событий в Workly ещё нет. Правки существующих событий пропускаются
-    (они уже применены через UI или corrections).
-    """
+def plan(con: sqlite3.Connection, month: str, rows: list[FinalRow]) -> InsertPlan:
     run_id = uuid.uuid4().hex[:12]
     inserts: list[Insert] = []
-
+    not_pushable: list[tuple[int, str, str]] = []
     year, mon = (int(x) for x in month.split("-"))
 
     for row in rows:
-        if row.state:  # пропуск выходных/отпусков
+        if row.state or row.source == "api":
             continue
-        if row.source == "api":  # пропускаем авто-слой (ждём скан для R2)
+        if not row.worked or row.worked <= 0 or row.cin is None or row.cout is None:
             continue
-        if row.worked is None or row.worked <= 0:
+        day = f"{year}-{mon:02d}-{row.day:02d}"
+        if (row.pairs or 1) > 1:
+            not_pushable.append((row.employee_id, day, "multi-pair"))
             continue
+        ev = con.execute(
+            "SELECT event_code, event_full_date FROM events_raw"
+            " WHERE employee_id=? AND event_full_date LIKE ?",
+            (row.employee_id, f"{day}%"),
+        ).fetchall()
+        ins = [e["event_full_date"][11:16] for e in ev if e["event_code"] == 0]
+        outs = [e["event_full_date"][11:16] for e in ev if e["event_code"] == 1]
+        cin_hm = f"{row.cin // 60:02d}:{row.cin % 60:02d}"
+        cout_hm = f"{row.cout // 60:02d}:{row.cout % 60:02d}"
 
-        # Проверка: есть ли уже события для этого дня?
-        event_date = f"{year}-{mon:02d}-{row.day:02d}"
-        existing = con.execute(
-            "SELECT 1 FROM events_raw WHERE employee_id=? AND event_full_date LIKE ?",
-            (row.employee_id, f"{event_date}%"),
-        ).fetchone()
-        if existing:
-            # События уже есть — это правка (уже применена), не вставляем
-            continue
+        def dt(hm: str, next_day: bool = False, _day: int = row.day) -> datetime:
+            h, m = (int(x) for x in hm.split(":"))
+            d = datetime(year, mon, _day, h, m, tzinfo=TZ)
+            return d + timedelta(days=1) if next_day else d
 
-        # Синтез/реконструкция: вставляем пары (приход, уход)
-        if row.cin is not None and row.cout is not None:
-            from datetime import timedelta
-
-            day_cin = datetime(
-                year, mon, row.day, row.cin // 60, row.cin % 60, tzinfo=TZ
-            )
-            day_cout = datetime(
-                year, mon, row.day, row.cout // 60, row.cout % 60, tzinfo=TZ
-            )
-            # Переход через полночь: cout < cin → cout следующего дня
-            if row.cout < row.cin:
-                day_cout += timedelta(days=1)
-
-            inserts.append(
-                Insert(
-                    employee_id=row.employee_id,
-                    event_time=day_cin,
-                    code=0,  # in
-                    reason="synth_insert",
-                    source=f"writeback:{run_id}",
+        need_in = not ins
+        need_out = not outs
+        if ins and outs:
+            if min(ins) == cin_hm and max(outs) == cout_hm:
+                continue
+            not_pushable.append(
+                (
+                    row.employee_id,
+                    day,
+                    f"workly {min(ins)}-{max(outs)} vs утверждено {cin_hm}-{cout_hm}",
                 )
             )
+            continue
+        if need_in:
             inserts.append(
                 Insert(
-                    employee_id=row.employee_id,
-                    event_time=day_cout,
-                    code=1,  # out
-                    reason="synth_insert",
-                    source=f"writeback:{run_id}",
+                    row.employee_id,
+                    dt(cin_hm),
+                    0,
+                    "synth_insert",
+                    f"writeback:{run_id}",
                 )
             )
-
-    return InsertPlan(run_id=run_id, month=month, inserts=inserts)
+        if need_out:
+            inserts.append(
+                Insert(
+                    row.employee_id,
+                    dt(cout_hm, next_day=row.cout < row.cin),
+                    1,
+                    "synth_insert",
+                    f"writeback:{run_id}",
+                )
+            )
+    return InsertPlan(
+        run_id=run_id, month=month, inserts=inserts, not_pushable=not_pushable
+    )

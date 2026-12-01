@@ -138,4 +138,5 @@ def test_skip_existing_events(tmp_path: Path) -> None:
         )
     ]
     plan_result = plan(con, "2026-11", rows)
-    assert len(plan_result) == 0  # не вставляем, события уже есть'''
+    assert len(plan_result) == 1  # v2: есть только in -> добавляем out
+    assert next(iter(plan_result)).code == 1
