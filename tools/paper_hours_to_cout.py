@@ -48,7 +48,7 @@ def main() -> None:
         if row["cout"] is not None:
             print(f"  ПРОПУСК: {it['employee']} д{it['day']} — уход уже есть")
             continue
-        cout = (row["cin"] + hm_to_min(it["hours"])) % DAY_MIN
+        cout = (hm_to_min(row["cin"]) + hm_to_min(it["hours"])) % DAY_MIN
         lines.append(
             f"{it['employee']};{it['day']};{min_to_hm(row['cin'])};{min_to_hm(cout)};"
             f"{it['hours']};set;{it['confidence']};scan:2026-11_offset_matrix;"
