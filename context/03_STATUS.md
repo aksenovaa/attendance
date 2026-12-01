@@ -616,3 +616,11 @@ match/paper_only/workly_only/conflict, low-ячейки в итог не вхо�
 (≤120 мин keep Workly; paper_only генерировать; per-employee политика), planner по спеке минимальных вставок;
 P1 roster-apply guard, corrections --append, make schema, dedup контекста; P2 UI частых операций,
 golden ноября через accept_golden. docs/SCHEMA.md создан как источник истины для SQL.
+
+## Обновление 01.12.2026 — P0-арбитраж бумаги реализован
+config/rules.yaml: paper_keep_workly_max_min=120 (решение Андрея 01.12), тест test_rules_constants.
+tools/apply_paper_adjudication.py: конфликт ≤120 мин и workly_only → keep Workly;
+paper_only/часы поверх Выходного → генерация по бумаге (source=paper_adj, cin 08:00);
+>120 мин и поверх Отпуска → очередь. compare_paper переписан: категории
+match/keep_workly/workly_only(инфо)/conflict/paper_only; расхождения = conflict+paper_only+Отпуск.
+Ожидание после применения: 11 сгенерированных дней, расхождений 0.

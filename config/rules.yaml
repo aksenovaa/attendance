@@ -26,3 +26,7 @@ paper:
 t12:
   known_defect: doubled    # work_time = 2 × реальное; менять на 'fixed' после фикса вендора
   tolerance_minutes: 1
+
+# Арбитраж бумага↔Workly (решение Андрея 01.12.2026):
+# конфликт длительности в пределах этого порога — оставляем Workly.
+paper_keep_workly_max_min: 120
