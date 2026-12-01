@@ -311,6 +311,11 @@ def main() -> None:
     p_bk = sub.add_parser("backup")
     p_bk.set_defaults(func=cmd_backup)
 
+    p_am = sub.add_parser("analyze-month")
+    p_am.add_argument("--month", required=True)
+    p_am.add_argument("--today", help="дата отсечки (YYYY-MM-DD)")
+    p_am.set_defaults(func=cmd_analyze_month)
+
     args = parser.parse_args()
     args.func(args)
 
@@ -542,6 +547,17 @@ def cmd_check_format(args: argparse.Namespace) -> None:
             print(f"  {item}")
         raise SystemExit(1)
     print(f"П5: формат корректен → {path}")
+
+
+def cmd_analyze_month(args: argparse.Namespace) -> None:
+    import subprocess
+    import sys
+
+    cmd = [sys.executable, "tools/analyze_month.py", "--month", args.month]
+    if args.today:
+        cmd.extend(["--today", args.today])
+    result = subprocess.run(cmd, cwd=".", capture_output=False, check=False)
+    sys.exit(result.returncode)
 
 
 def cmd_employees_create(args: argparse.Namespace) -> None:

@@ -18,7 +18,11 @@ def main() -> None:
     ap.add_argument("--employee", required=True)
     ap.add_argument("--target", required=True, help="целевая сумма ЧЧ:ММ")
     ap.add_argument("--ref", required=True, help="сотрудник-референс (график)")
-    ap.add_argument("--cin", default="08:00", help="профильный приход")
+    ap.add_argument("--cin", default="09:00", help="профильный приход")
+    ap.add_argument(
+        "--jitter", type=int, default=0, help="разброс прихода ±мин (шаг 5)"
+    )
+    ap.add_argument("--seed", type=int, default=7, help="зёрнышко разброса")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
 
@@ -43,13 +47,22 @@ def main() -> None:
     ).fetchall()
     days = [int(r["day"][8:10]) for r in rows]
 
+    import random
+
     total = hm_to_min(args.target)
     base, rem = divmod(total, len(days))
-    cin = hm_to_min(args.cin)
+    cin_base = hm_to_min(args.cin)
+    step = max(1, args.jitter // 5)
 
     lines = ["employee;day;cin;cout;hours;action;confidence;source;note"]
     for i, d in enumerate(days):
         w = base + (1 if i < rem else 0)
+        off = (
+            5 * random.Random(f"{args.seed}-{d}").randint(-step, step)
+            if args.jitter
+            else 0
+        )
+        cin = min(DAY_MIN - 1, max(0, cin_base + off))
         cout = (cin + w) % DAY_MIN
         lines.append(
             f"{args.employee};{d};{min_to_hm(cin)};{min_to_hm(cout)};{min_to_hm(w)};"
