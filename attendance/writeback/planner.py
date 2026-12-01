@@ -1,12 +1,13 @@
-"""Планировщик минимальных вставок (спека 02_API_DATA, v2 01.12.2026).
+"""Планировщик минимальных вставок (спека 02_API_DATA, v2.1 01.12.2026).
 
 API умеет только добавление. Правила:
 - Workly пусто + утверждённая пара -> in+out;
 - Workly только in + утверждённый out -> out;
 - Workly только out + утверждённый cin -> in;
-- времена Workly расходятся с утверждёнными -> not_pushable (документируемое
-  расхождение; исправить можно только удалением/правкой в UI Workly вручную);
+- события есть, но утверждённые времена не совпадают -> not_pushable
+  (документируемое расхождение; правка только в UI Workly вручную);
 - мультипары, дни без утверждённых часов и source='api' -> не трогаем.
+Уход ночной смены (cout < cin) ищется на следующих сутки (out_day).
 """
 
 from __future__ import annotations
@@ -20,6 +21,27 @@ from ..merge import FinalRow
 from .models import Insert, InsertPlan
 
 TZ = ZoneInfo("Europe/Moscow")
+
+
+def _hm(minutes: int) -> str:
+    return f"{minutes // 60:02d}:{minutes % 60:02d}"
+
+
+def _events(con: sqlite3.Connection, eid: int, day: str, code: int) -> list[str]:
+    return [
+        r["event_full_date"][11:16]
+        for r in con.execute(
+            "SELECT event_full_date FROM events_raw"
+            " WHERE employee_id=? AND event_full_date LIKE ? AND event_code=?",
+            (eid, f"{day}%", code),
+        )
+    ]
+
+
+def _at(base: datetime, hm: str, next_day: bool = False) -> datetime:
+    h, m = (int(x) for x in hm.split(":"))
+    d = base.replace(hour=h, minute=m)
+    return d + timedelta(days=1) if next_day else d
 
 
 def plan(con: sqlite3.Connection, month: str, rows: list[FinalRow]) -> InsertPlan:
@@ -37,52 +59,41 @@ def plan(con: sqlite3.Connection, month: str, rows: list[FinalRow]) -> InsertPla
         if (row.pairs or 1) > 1:
             not_pushable.append((row.employee_id, day, "multi-pair"))
             continue
-        ev = con.execute(
-            "SELECT event_code, event_full_date FROM events_raw"
-            " WHERE employee_id=? AND event_full_date LIKE ?",
-            (row.employee_id, f"{day}%"),
-        ).fetchall()
-        ins = [e["event_full_date"][11:16] for e in ev if e["event_code"] == 0]
-        outs = [e["event_full_date"][11:16] for e in ev if e["event_code"] == 1]
-        cin_hm = f"{row.cin // 60:02d}:{row.cin % 60:02d}"
-        cout_hm = f"{row.cout // 60:02d}:{row.cout % 60:02d}"
+        base = datetime(year, mon, row.day, tzinfo=TZ)
+        cross = row.cout < row.cin
+        out_day = (base + timedelta(days=1)).strftime("%Y-%m-%d") if cross else day
+        cin_hm, cout_hm = _hm(row.cin), _hm(row.cout)
+        ins = _events(con, row.employee_id, day, 0)
+        outs = _events(con, row.employee_id, out_day, 1)
+        src = f"writeback:{run_id}"
 
-        def dt(hm: str, next_day: bool = False, _day: int = row.day) -> datetime:
-            h, m = (int(x) for x in hm.split(":"))
-            d = datetime(year, mon, _day, h, m, tzinfo=TZ)
-            return d + timedelta(days=1) if next_day else d
-
-        need_in = not ins
-        need_out = not outs
-        if ins and outs:
-            if min(ins) == cin_hm and max(outs) == cout_hm:
+        if not ins and not outs:
+            inserts.append(
+                Insert(row.employee_id, _at(base, cin_hm), 0, "synth_insert", src)
+            )
+            inserts.append(
+                Insert(
+                    row.employee_id, _at(base, cout_hm, cross), 1, "synth_insert", src
+                )
+            )
+        elif ins and not outs:
+            inserts.append(
+                Insert(
+                    row.employee_id, _at(base, cout_hm, cross), 1, "synth_insert", src
+                )
+            )
+        elif outs and not ins:
+            inserts.append(
+                Insert(row.employee_id, _at(base, cin_hm), 0, "synth_insert", src)
+            )
+        else:
+            if cin_hm in ins and cout_hm in outs:
                 continue
             not_pushable.append(
                 (
                     row.employee_id,
                     day,
                     f"workly {min(ins)}-{max(outs)} vs утверждено {cin_hm}-{cout_hm}",
-                )
-            )
-            continue
-        if need_in:
-            inserts.append(
-                Insert(
-                    row.employee_id,
-                    dt(cin_hm),
-                    0,
-                    "synth_insert",
-                    f"writeback:{run_id}",
-                )
-            )
-        if need_out:
-            inserts.append(
-                Insert(
-                    row.employee_id,
-                    dt(cout_hm, next_day=row.cout < row.cin),
-                    1,
-                    "synth_insert",
-                    f"writeback:{run_id}",
                 )
             )
     return InsertPlan(
