@@ -616,7 +616,7 @@ def cmd_writeback_apply(args: argparse.Namespace) -> None:
     if args.limit:
         inserts = inserts[: args.limit]
         print(f"батч-лимит: {len(inserts)} из {len(plan_result.inserts)}")
-    apply(inserts, settings, plan_result.run_id)
+    apply(inserts, settings, plan_result.run_id, args.month)
 
 
 def cmd_synth_matrix(args: argparse.Namespace) -> None:

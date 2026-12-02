@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import requests
@@ -13,6 +15,22 @@ from .models import Insert
 
 TZ = ZoneInfo("Europe/Moscow")
 POST_TIMEOUT = 90
+PAPER_PREFIXES = ("paper_adj", "synth_paper", "synth_r9")
+
+
+def _verified_sources(month: str) -> list[str]:
+    p = Path(f"data/verified/{month}.json")
+    if not p.exists():
+        return []
+    return json.loads(p.read_text(encoding="utf-8")).get("sources", [])
+
+
+def _source_ok(src: str, allowed: list[str]) -> bool:
+    return any(
+        src == a or (a.endswith("*") and src.startswith(a[:-1])) for a in allowed
+    )
+
+
 LOCATION_DEFAULT = 29384
 
 
@@ -47,8 +65,22 @@ def _event_exists(client: WorklyClient, ins: Insert) -> bool:
     )
 
 
-def apply(inserts: list[Insert], settings: Settings, run_id: str) -> None:
+def apply(inserts: list[Insert], settings: Settings, run_id: str, month: str) -> None:
     """Отправляет вставки; уже существующие в Workly события пропускает и пишет в ledger."""
+    allowed = _verified_sources(month)
+    blocked = [
+        i
+        for i in inserts
+        if i.source.startswith(PAPER_PREFIXES) and not _source_ok(i.source, allowed)
+    ]
+    if blocked:
+        print(f"СТОП: {len(blocked)} вставок из непроверенных бумажных источников.")
+        print(
+            f"Запустите: python tools/verify_paper.py --month {month} --paper <file> --confirm"
+        )
+        for i in blocked[:20]:
+            print("  ", i.employee_id, i.event_time, i.source)
+        raise SystemExit(1)
     client = WorklyClient(settings)
     ledger_path = settings.data_dir / "ledger" / "writeback.jsonl"
     sent = skipped = 0
