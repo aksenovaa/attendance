@@ -44,7 +44,8 @@ def _employees(con: sqlite3.Connection) -> dict[int, str]:
     query = (
         "SELECT employee_id, full_name FROM employees"
         " WHERE exclude_from_timesheet=0"
-        " ORDER BY COALESCE(sort_order, 999), employee_id"
+        " ORDER BY CASE shop WHEN 'wide' THEN 0 ELSE 1 END,"
+        " COALESCE(sort_order, 999), employee_id"
     )
     return {
         int(r["employee_id"]): " ".join((r["full_name"] or "").split())
