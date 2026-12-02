@@ -231,3 +231,9 @@ event_time, mode, location_*, department_*, position_*, tab_number, pin_code, ph
 DELETE /v1/times (составной ключ) -> 405. POST /v1/times/clockin в прошлое -> 200.
 Вывод: публичный v1 не поддерживает удаление отметок; веб-кабинет использует внутренние эндпоинты.
 Вторая проба (варианты путей) — результат в 03_STATUS; откат регистра через UI по ledger.
+
+## Вторая проба DELETE times (02.12.2026, исчерпывающая)
+DELETE /times/clockin|clockout, POST /times/delete|clockin/delete|remove,
+DELETE /reports/inouts, PUT /times/clockin -> 404 code 3000; DELETE /times -> 405.
+Тестовое событие осталось. Вывод окончательный: публичный v1 без удаления/правки отметок;
+откат только веб-UI по ledger (как в 00_PROJECT/01_RULES). Тикет вендору: docs/vendor_ticket_delete.md.
