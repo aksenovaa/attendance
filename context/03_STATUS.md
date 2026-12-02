@@ -680,3 +680,11 @@ Golden-наборы ноября заморожены: data/golden/11.2026.По�
 Дни погашены dayoff источником paper_adj_rev (авто-слой содержит наши manual-события).
 8 manual-событий Workly (in 08:00/out 20:00) — удалить в UI, затем pull и переза заморозка raw golden.
 golden final 11.2026 переза морожен; accept_golden ноябрь 0, октябрь 153.
+
+## Обновление 02.12.2026 — отзыв 4 дней применён; проба DELETE times
+Отчёт ноября исправлен: paper_adj=7, paper_adj_rev=4 (dayoff), offset 3389:54/290,
+compare 0, П5 ok, accept_golden ноябрь 0 / октябрь 153; golden final переза морожен (b80f02a).
+Список 8 manual-событий для регистра: SQL с TRIM(full_name) (Workly отдаёт имена с пробелом).
+Документация: публичный v1 не содержит DELETE/PUT times; проба на 163167 покажет факт.
+Если DELETE работает — rollback через API по ledger; иначе удаление в UI + ADR.
+raw-набор golden переза морозить после очистки регистра и pull.
