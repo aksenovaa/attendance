@@ -190,18 +190,30 @@ def cmd_pull(args: argparse.Namespace) -> None:
 def cmd_roster_apply(args: argparse.Namespace) -> None:
     settings = load_settings()
     con = connect(settings.db_path)
-    updated = 0
     with Path(args.file).open(encoding="utf-8-sig") as fh:
-        for row in csv.DictReader(fh, delimiter=";"):
-            con.execute(
-                "UPDATE employees SET shop=?, exclude_from_timesheet=? WHERE employee_id=?",
-                (
-                    (row.get("shop") or "").strip() or None,
-                    int(row.get("exclude") or 0),
-                    int(row["employee_id"]),
-                ),
-            )
-            updated += 1
+        rows = list(csv.DictReader(fh, delimiter=";"))
+    if not rows:
+        raise SystemExit("guard: пустой маппинг (0 строк) — применение запрещено")
+    bad = [
+        r
+        for r in rows
+        if not (r.get("shop") or "").strip() and int(r.get("exclude") or 0) == 0
+    ]
+    if bad and not getattr(args, "allow_empty_shop", False):
+        raise SystemExit(
+            f"guard: пустой shop у {len(bad)} активных строк — запрещено (--allow-empty-shop для обхода)"
+        )
+    updated = 0
+    for row in rows:
+        con.execute(
+            "UPDATE employees SET shop=?, exclude_from_timesheet=? WHERE employee_id=?",
+            (
+                (row.get("shop") or "").strip() or None,
+                int(row.get("exclude") or 0),
+                int(row["employee_id"]),
+            ),
+        )
+        updated += 1
     con.commit()
     print(f"roster обновлён: {updated} строк")
 
@@ -219,6 +231,7 @@ def main() -> None:
     p_pull.set_defaults(func=cmd_pull)
 
     p_apply = sub.add_parser("roster-apply")
+    p_apply.add_argument("--allow-empty-shop", action="store_true")
     p_apply.add_argument("--file", required=True)
     p_apply.set_defaults(func=cmd_roster_apply)
 

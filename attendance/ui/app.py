@@ -7,6 +7,8 @@
 from __future__ import annotations
 
 import sqlite3
+import subprocess
+import sys
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -37,7 +39,7 @@ ACTIONS = [
     "vacation",
     "keep",
 ]
-PAGES = ["Обзор", "Табель", "Правки", "Отпуска", "Действия"]
+PAGES = ["Обзор", "Табель", "Правки", "Отпуска", "Ростер", "Проверка", "Действия"]
 
 
 def _employees(con: sqlite3.Connection) -> dict[int, str]:
@@ -115,15 +117,38 @@ def page_corrections(
     con: sqlite3.Connection, month: str, names: dict[int, str]
 ) -> None:
     st.header(f"Правки — {month}")
+    who = st.selectbox("Сотрудник", list(names.values()), key="corr_who")
+    day = st.number_input("День", min_value=1, max_value=31, value=1, key="corr_day")
+    eid = next(k for k, v in names.items() if v == who)
+    day_iso = f"{month}-{int(day):02d}"
+    cur = con.execute(
+        "SELECT cin, cout, worked, state, source, tag FROM shifts_final"
+        " WHERE employee_id=? AND day=? ORDER BY rowid DESC LIMIT 1",
+        (eid, day_iso),
+    ).fetchone()
+    with st.expander(
+        "Было: текущее состояние дня и существующие правки", expanded=True
+    ):
+        st.write(dict(cur) if cur else "строки нет (день вне сборки)")
+        existing = list(
+            con.execute(
+                "SELECT id, action, cin, cout, worked, source, accepted FROM corrections"
+                " WHERE month=? AND employee_id=? AND day=? ORDER BY id",
+                (month, eid, int(day)),
+            )
+        )
+        if existing:
+            st.dataframe(pd.DataFrame([dict(r) for r in existing]), hide_index=True)
+        else:
+            st.caption("Правок по этому дню нет.")
     with st.form("add_correction", clear_on_submit=True):
-        who = st.selectbox("Сотрудник", list(names.values()))
-        day = st.number_input("День", min_value=1, max_value=31, value=1)
         action = st.selectbox("Действие", ACTIONS)
         cin = st.text_input("Приход (HH:MM)", "")
         cout = st.text_input("Уход (HH:MM)", "")
         hours = st.text_input("Отработано (HH:MM), для реконструкции", "")
         note = st.text_input("Основание / примечание", "")
         source = st.text_input("Источник", "ui")
+        ok = st.checkbox("Подтверждаю: сверил «было» и основание")
         if st.form_submit_button("Добавить правку"):
             bad = [
                 f"{label}: {val!r}"
@@ -132,8 +157,9 @@ def page_corrections(
             ]
             if bad:
                 st.error("Не формат HH:MM — " + "; ".join(bad))
+            elif not ok:
+                st.error("Отметьте подтверждение перед записью.")
             else:
-                eid = next(k for k, v in names.items() if v == who)
                 item = Correction(
                     employee_id=eid,
                     day=int(day),
@@ -247,6 +273,99 @@ def page_actions(con: sqlite3.Connection, settings: object, month: str) -> None:
             st.error(f"emp={r.employee_id}: {r.base}+{r.delta} != {r.final}")
 
 
+def page_roster(con: sqlite3.Connection, settings: object, month: str) -> None:
+    st.header("Ростер / цеха")
+    rows = list(
+        con.execute(
+            "SELECT employee_id, full_name, shop, exclude_from_timesheet"
+            " FROM employees ORDER BY employee_id"
+        )
+    )
+    df = pd.DataFrame(
+        [
+            {
+                "employee_id": r["employee_id"],
+                "ФИО": " ".join((r["full_name"] or "").split()),
+                "shop": r["shop"] or "",
+                "exclude": r["exclude_from_timesheet"],
+            }
+            for r in rows
+        ]
+    )
+    edited = st.data_editor(
+        df, hide_index=True, disabled=["employee_id", "ФИО"], key="roster_edit"
+    )
+    changed = edited[
+        (edited["shop"] != df["shop"]) | (edited["exclude"] != df["exclude"])
+    ]
+    st.caption(f"Изменено строк: {len(changed)}")
+    if len(changed):
+        st.dataframe(changed, hide_index=True)
+    empty_shop = changed[
+        (changed["shop"].str.strip() == "") & (changed["exclude"] == 0)
+    ]
+    if len(empty_shop):
+        st.error(
+            f"Guard: пустой shop у {len(empty_shop)} активных строк — применение запрещено."
+        )
+    if st.button("Применить (roster-apply)"):
+        if not len(changed):
+            st.error("Guard: нет изменений — применение запрещено.")
+        elif len(empty_shop):
+            st.error("Guard: пустой shop.")
+        else:
+            out = Path(settings.out_dir) / "roster_ui_apply.csv"  # type: ignore[attr-defined]
+            edited.to_csv(out, sep=";", index=False, encoding="utf-8-sig")
+            r = subprocess.run(
+                ["attendance", "roster-apply", "--file", str(out)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            st.code(r.stdout + r.stderr)
+
+
+def page_verify(con: sqlite3.Connection, settings: object, month: str) -> None:
+    st.header(f"Проверка бумаги (verify-before-push) — {month}")
+    man = Path(f"data/verified/{month}.json")
+    if man.exists():
+        st.success("Манифест есть: " + man.read_text(encoding="utf-8"))
+    else:
+        st.warning("Манифеста нет: write-back бумажных источников заблокирован гейтом.")
+    paper = st.text_input("Файл бумаги", f"data/paper/{month}_offset_matrix.json")
+    if st.button("Сверить (dry-run)"):
+        r = subprocess.run(
+            [
+                sys.executable,
+                "tools/verify_paper.py",
+                "--month",
+                month,
+                "--paper",
+                paper,
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        st.code(r.stdout + r.stderr)
+    if st.button("Подтвердить манифест (--confirm)"):
+        r = subprocess.run(
+            [
+                sys.executable,
+                "tools/verify_paper.py",
+                "--month",
+                month,
+                "--paper",
+                paper,
+                "--confirm",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        st.code(r.stdout + r.stderr)
+
+
 def main() -> None:
     st.set_page_config(page_title="Табель — Арт Полиграфия", layout="wide")
     settings = load_settings()
@@ -263,6 +382,10 @@ def main() -> None:
         page_corrections(con, month, names)
     elif page == "Отпуска":
         page_vacations(con, month, names)
+    elif page == "Ростер":
+        page_roster(con, settings, month)
+    elif page == "Проверка":
+        page_verify(con, settings, month)
     else:
         page_actions(con, settings, month)
 
