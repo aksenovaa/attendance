@@ -762,3 +762,12 @@ inouts и t12; фильтрация по наличию ключей event_full_
 tests/test_roster_guard.py: пустой маппинг и пустой shop у активных строк → SystemExit (до записи).
 P1 часть 2 в UI (f0ca610): Правки превью+подтверждение, Ростер diff+guard, Проверка verify-before-push.
 Ноябрь закрыт; бухгалтерский комплект готов; P1 закрыт после smoke UI.
+
+## Обновление 02.12.2026 — P1 ЗАКРЫТ, ноябрь ЗАКРЫТ, консистентность подтверждена
+db==raw==1009 (api_inouts.json), stale/missing пусты; pull fetched=1012 vs stored 1009 (дедуп при записи).
+UI smoke: streamlit поднят на 8501; страницы Правки/Ростер/Проверка работают; guard-тесты в наборе.
+P1 закрыт: порядок wide->offset (CLI+UI), Правки превью+подтверждение, Ростер diff+guard+apply,
+Проверка манифест verify-before-push; CLI roster guard + tests/test_roster_guard.py.
+Ноябрь: offset 3389:54/290, wide 2573:29/207; compare 0; П3/П4/П5 зелёные; plan 0; accept 0/153.
+Выдача: out/2026-11.Табель для бухгалтерии.{csv,xlsx,pdf}; внутренний эталон Полный табель.*.
+Следующее: P2 (Бумага: intake скана → редактор confidence → compare → арбитраж в UI); декабрьский конвейер.
