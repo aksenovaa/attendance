@@ -135,6 +135,9 @@ def cmd_pull(args: argparse.Namespace) -> None:
         (run_id, args.month, now, "running"),
     )
     events = client.get_all("reports/inouts", start_date=start, end_date=end)
+    con.execute(
+        "DELETE FROM events_raw WHERE event_full_date LIKE ?", (f"{args.month}%",)
+    )
     _save_raw(settings.data_dir, args.month, "inouts", events)
     for ev in events:
         key = f"{ev['employee_id']}|{ev['event_full_date']}|{ev['event_code']}"
@@ -246,6 +249,7 @@ def main() -> None:
     p_b.set_defaults(func=cmd_build)
 
     p_rp = sub.add_parser("report")
+    p_rp.add_argument("--exclude-zero", action="store_true")
     p_rp.add_argument("--month", required=True)
     p_rp.add_argument(
         "--format",
@@ -471,20 +475,38 @@ def cmd_report(args: argparse.Namespace) -> None:
         if r.employee_id not in seen:
             order.append(r.employee_id)
             seen.add(r.employee_id)
+    shop = {
+        int(r["employee_id"]): (r["shop"] or "")
+        for r in con.execute("SELECT employee_id, shop FROM employees")
+    }
+    pos = {eid: i for i, eid in enumerate(order)}
+    order.sort(key=lambda e: (0 if shop.get(e) == "wide" else 1, pos[e]))
+    if getattr(args, "exclude_zero", False):
+        tot: dict[int, int] = {}
+        for r in rows:
+            tot[r.employee_id] = tot.get(r.employee_id, 0) + (r.worked or 0)
+        keep = {e for e in order if tot.get(e, 0) > 0}
+        order = [e for e in order if e in keep]
+        rows = [r for r in rows if r.employee_id in keep]
+    stem = (
+        "Табель для бухгалтерии"
+        if getattr(args, "exclude_zero", False)
+        else "Полный табель"
+    )
 
     for fmt in args.format or ["csv"]:
         if fmt == "csv":
-            out = settings.out_dir / f"{args.month}.Полный табель.csv"
+            out = settings.out_dir / f"{args.month}.{stem}.csv"
             write_csv(out, args.month, rows, names, order=order)
         elif fmt == "xlsx":
             from .report.xlsx_ import write_xlsx
 
-            out = settings.out_dir / f"{args.month}.Полный табель.xlsx"
+            out = settings.out_dir / f"{args.month}.{stem}.xlsx"
             write_xlsx(out, args.month, rows, names, order=order)
         else:
             from .report.pdf_ import write_pdf
 
-            out = settings.out_dir / f"{args.month}.Полный табель.pdf"
+            out = settings.out_dir / f"{args.month}.{stem}.pdf"
             write_pdf(out, args.month, rows, names, order=order)
         print(f"Записано: {out}")
 
