@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import subprocess
 import sys
@@ -39,7 +40,16 @@ ACTIONS = [
     "vacation",
     "keep",
 ]
-PAGES = ["Обзор", "Табель", "Правки", "Отпуска", "Ростер", "Проверка", "Действия"]
+PAGES = [
+    "Обзор",
+    "Табель",
+    "Правки",
+    "Отпуска",
+    "Ростер",
+    "Проверка",
+    "Бумага",
+    "Действия",
+]
 
 
 def _employees(con: sqlite3.Connection) -> dict[int, str]:
@@ -366,6 +376,105 @@ def page_verify(con: sqlite3.Connection, settings: object, month: str) -> None:
         st.code(r.stdout + r.stderr)
 
 
+def page_paper(con: sqlite3.Connection, settings: object, month: str) -> None:
+    st.header(f"Бумага — {month}")
+    st.caption(
+        "OCR снаружи по PAPER_PROMPT (04_PROMPTS). UI: приём JSON, сверка, арбитраж, манифест."
+    )
+    up = st.file_uploader(
+        "Скан (архив в data/scans)", type=["png", "jpg", "jpeg", "pdf"]
+    )
+    if up is not None:
+        d = Path("data/scans")
+        d.mkdir(parents=True, exist_ok=True)
+        sp = d / f"{month}_{up.name}"
+        sp.write_bytes(up.getbuffer())
+        st.success(f"Сохранён: {sp}")
+    txt = st.text_area("JSON по PAPER_PROMPT", height=200)
+    name = st.text_input("Имя файла бумаги", f"{month}_offset_matrix.json")
+    if st.button("Сохранить бумагу"):
+        try:
+            d = json.loads(txt)
+        except json.JSONDecodeError as exc:
+            st.error(f"JSON не распарсен: {exc}")
+            return
+        if not isinstance(d, dict) or not isinstance(d.get("cells"), list):
+            st.error("JSON не по PAPER_PROMPT: нужен объект с полем cells (список)")
+            return
+        pp = Path("data/paper") / name
+        pp.parent.mkdir(parents=True, exist_ok=True)
+        pp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+        st.success(f"Сохранено: {pp} (cells={len(d['cells'])})")
+    paper = st.text_input("Файл для сверки", f"data/paper/{month}_offset_matrix.json")
+    if st.button("Сверить (compare_paper)"):
+        r = subprocess.run(
+            [
+                sys.executable,
+                "tools/compare_paper.py",
+                "--month",
+                month,
+                "--paper",
+                paper,
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        st.code(r.stdout + r.stderr)
+    if st.button("Арбитраж (dry-run список)"):
+        r = subprocess.run(
+            [
+                sys.executable,
+                "tools/apply_paper_adjudication.py",
+                "--month",
+                month,
+                "--paper",
+                paper,
+                "--out",
+                f"out/verify_{month}_paper_adj.csv",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        st.code(r.stdout + r.stderr)
+    ok = st.checkbox("Подтверждаю список генерируемых дней (сверил выше)")
+    if st.button("Применить арбитраж (corrections-add)"):
+        if not ok:
+            st.error("Отметьте подтверждение.")
+        else:
+            r = subprocess.run(
+                [
+                    "attendance",
+                    "corrections-add",
+                    "--month",
+                    month,
+                    "--file",
+                    f"out/verify_{month}_paper_adj.csv",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            st.code(r.stdout + r.stderr)
+    if st.button("Манифест verify-before-push (--confirm)"):
+        r = subprocess.run(
+            [
+                sys.executable,
+                "tools/verify_paper.py",
+                "--month",
+                month,
+                "--paper",
+                paper,
+                "--confirm",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        st.code(r.stdout + r.stderr)
+
+
 def main() -> None:
     st.set_page_config(page_title="Табель — Арт Полиграфия", layout="wide")
     settings = load_settings()
@@ -386,6 +495,8 @@ def main() -> None:
         page_roster(con, settings, month)
     elif page == "Проверка":
         page_verify(con, settings, month)
+    elif page == "Бумага":
+        page_paper(con, settings, month)
     else:
         page_actions(con, settings, month)
 
