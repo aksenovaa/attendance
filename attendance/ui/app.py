@@ -452,11 +452,31 @@ def page_verify(con: sqlite3.Connection, settings: object, month: str) -> None:
         st.code(r.stdout + r.stderr)
 
 
+HELP_SCANS = """
+**Два типа сканов — два конвейера**
+1. Матрица офсета (сотрудник × день, часы) → PAPER_PROMPT → `data/paper/<month>_offset_matrix.json`
+   → Сверить → Арбитраж (dry-run) → подтверждение списка → Манифест → write-back на закрытии.
+2. Распечатки/блокноты с правками (уходы, приходы, глюки) → SCAN_PROMPT → `data/scans/<month>_<name>.json`
+   → collide_scan → proposed CSV → решения Андрея → ОДИН сводный decision-файл месяца → corrections-add.
+
+**Порядок и правила**
+- Загружать можно по одному или несколько (архив в data/scans), но обрабатывается каждый документ
+  отдельно: свой JSON, свой source, свои low-ячейки. Матрицу и правки в один JSON не смешивать.
+- Оцифровку JSON делает ассистент в чате по промпту; UI принимает готовый JSON и проводит гейты.
+- Частичные матрицы: part1, part2…; арбитраж и манифест — только из КУМУЛЯТИВного файла
+  (иначе bucket paper_adj затрёт дни предыдущих частей).
+- low-ячейки не входят в итог до подтверждения Андрея (П2).
+- Манифест verify-before-push — непосредственно перед write-back; write-back месяца — на закрытии.
+"""
+
+
 def page_paper(con: sqlite3.Connection, settings: object, month: str) -> None:
     st.header(f"Бумага — {month}")
     st.caption(
         "OCR снаружи по PAPER_PROMPT (04_PROMPTS). UI: приём JSON, сверка, арбитраж, манифест."
     )
+    with st.expander("Как работать со сканами (памятка)"):
+        st.markdown(HELP_SCANS)
     up = st.file_uploader(
         "Скан (архив в data/scans)", type=["png", "jpg", "jpeg", "pdf"]
     )
