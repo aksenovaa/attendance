@@ -50,3 +50,7 @@
    заморозка через freeze_golden, не ручные cp/rm.
 4) Практики: тонкий UI поверх CLI/subprocess; строгий гейт + typed confirm; dry-run по умолчанию;
    тесты на guard и freeze; existence-check + per-insert ledger + батчи для write-back.
+
+## Исправление к S6 (24.12.2026)
+«smoke подтверждён» в c925706 — overclaim (старт сервера ≠ функциональный smoke чек-листа).
+Smoke считается подтверждённым только после запуска проверок в UI и сверки красных/зелёных.

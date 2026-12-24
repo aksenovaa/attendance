@@ -54,6 +54,7 @@ PAGES = [
     "Write-back",
     "Закрытие",
     "Статус",
+    "Журнал",
     "Действия",
 ]
 
@@ -765,6 +766,66 @@ def page_status(con: sqlite3.Connection, settings: object, month: str) -> None:
     )
     if st.button("Экспорт контекста на Диск (make context-export)"):
         st.code(_run(["make", "context-export"]))
+    if st.button("Бэкап БД (attendance backup)"):
+        st.code(_run(["attendance", "backup"]))
+
+
+def _ledger_table(path: Path) -> None:
+    if not path.exists():
+        st.info(f"{path} отсутствует.")
+        return
+    recs = [
+        json.loads(ln)
+        for ln in path.read_text(encoding="utf-8").splitlines()
+        if ln.strip()
+    ]
+    st.caption(f"{len(recs)} записей")
+    if recs:
+        st.dataframe(pd.DataFrame(recs), hide_index=True, width="stretch")
+
+
+def page_journal(
+    con: sqlite3.Connection, settings: object, month: str, names: dict[int, str]
+) -> None:
+    st.header(f"Журнал — {month}")
+    t1, t2, t3 = st.tabs(["Правки (БД)", "Write-back ledger", "Заведение сотрудников"])
+    with t1:
+        rows = list(
+            con.execute(
+                "SELECT id, employee_id, day, action, cin, cout, worked, source,"
+                " confidence, accepted, note FROM corrections WHERE month=? ORDER BY id DESC",
+                (month,),
+            )
+        )
+        if rows:
+            st.dataframe(
+                pd.DataFrame(
+                    [
+                        {
+                            "id": r["id"],
+                            "ФИО": names.get(r["employee_id"], str(r["employee_id"])),
+                            "День": r["day"],
+                            "Действие": r["action"],
+                            "Приход": r["cin"] or "",
+                            "Уход": r["cout"] or "",
+                            "Часы": r["worked"] or "",
+                            "Источник": r["source"],
+                            "conf": r["confidence"],
+                            "Принято": bool(r["accepted"]),
+                            "Примечание": r["note"],
+                        }
+                        for r in rows
+                    ]
+                ),
+                hide_index=True,
+                width="stretch",
+            )
+        else:
+            st.info("Правок за месяц нет.")
+    with t2:
+        _ledger_table(Path("data/ledger/writeback.jsonl"))
+    with t3:
+        _ledger_table(Path("data/ledger/employees_create.jsonl"))
 
 
 def main() -> None:
@@ -795,6 +856,8 @@ def main() -> None:
         page_close(con, settings, month)
     elif page == "Статус":
         page_status(con, settings, month)
+    elif page == "Журнал":
+        page_journal(con, settings, month, names)
     else:
         page_actions(con, settings, month)
 
