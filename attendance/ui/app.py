@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import calendar
 import json
+import re
 import sqlite3
 import subprocess
 import sys
@@ -51,6 +52,8 @@ PAGES = [
     "Проверка",
     "Бумага",
     "Write-back",
+    "Закрытие",
+    "Статус",
     "Действия",
 ]
 
@@ -569,6 +572,201 @@ def page_writeback(
         st.code("\n".join(led.read_text(encoding="utf-8").strip().splitlines()[-10:]))
 
 
+def _run(cmd: list[str]) -> str:
+    r = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    return r.stdout + r.stderr
+
+
+def page_close(con: sqlite3.Connection, settings: object, month: str) -> None:
+    st.header(f"Закрытие месяца — {month}")
+    st.caption("Гейт: все проверки зелёные + слово ПРИНЯТЬ → заморозка raw+final.")
+    if st.button("Запустить проверки"):
+        res: list[dict] = []
+        out = _run(["attendance", "build", "--month", month])
+        m3 = re.search(r"П3 FAIL=(\d+)", out)
+        m4 = re.search(r"П4 FAIL=(\d+)", out)
+        res.append(
+            {
+                "Проверка": "П3",
+                "OK": bool(m3 and m3.group(1) == "0"),
+                "Детали": m3.group(0) if m3 else out[-200:],
+            }
+        )
+        res.append(
+            {
+                "Проверка": "П4 (авто)",
+                "OK": bool(m4 and m4.group(1) == "0"),
+                "Детали": m4.group(0) if m4 else "",
+            }
+        )
+        out = _run(["attendance", "check-format", "--month", month])
+        res.append(
+            {
+                "Проверка": "П5 формат",
+                "OK": "формат корректен" in out,
+                "Детали": out.strip()[-200:],
+            }
+        )
+        run = con.execute(
+            "SELECT run_id FROM shifts_final WHERE day LIKE ? ORDER BY rowid DESC LIMIT 1",
+            (f"{month}%",),
+        ).fetchone()
+        rid = run["run_id"] if run else ""
+        r2 = con.execute(
+            "SELECT COUNT(*) FROM shifts_final WHERE run_id=? AND state=''"
+            " AND COALESCE(cin,'')!='' AND COALESCE(cout,'')=''",
+            (rid,),
+        ).fetchone()[0]
+        mp = con.execute(
+            "SELECT COUNT(*) FROM shifts_final WHERE run_id=? AND pairs>1",
+            (rid,),
+        ).fetchone()[0]
+        res.append({"Проверка": "R2 очередь", "OK": r2 == 0, "Детали": f"{r2} дней"})
+        res.append({"Проверка": "Мультипары", "OK": mp == 0, "Детали": f"{mp} дней"})
+        paper = Path(f"data/paper/{month}_offset_matrix.json")
+        if paper.exists():
+            out = _run(
+                [
+                    sys.executable,
+                    "tools/compare_paper.py",
+                    "--month",
+                    month,
+                    "--paper",
+                    str(paper),
+                ]
+            )
+            mc = re.search(r"ИТОГО расхождений:\s*(\d+)", out)
+            res.append(
+                {
+                    "Проверка": "Бумага compare",
+                    "OK": bool(mc and mc.group(1) == "0"),
+                    "Детали": mc.group(0) if mc else out[-200:],
+                }
+            )
+        else:
+            res.append(
+                {
+                    "Проверка": "Бумага compare",
+                    "OK": False,
+                    "Детали": "нет файла бумаги",
+                }
+            )
+        out = _run(["attendance", "writeback-plan", "--month", month])
+        mw = re.search(r"вставок=(\d+)", out)
+        res.append(
+            {
+                "Проверка": "План вставок=0",
+                "OK": bool(mw and mw.group(1) == "0"),
+                "Детали": mw.group(0) if mw else out[-200:],
+            }
+        )
+        res.append(
+            {
+                "Проверка": "Манифест verify",
+                "OK": Path(f"data/verified/{month}.json").exists(),
+                "Детали": "",
+            }
+        )
+        reps = [
+            Path(settings.out_dir) / f"{month}.{stem}.{ext}"  # type: ignore[attr-defined]
+            for stem in ("Полный табель", "Табель для бухгалтерии")
+            for ext in ("csv", "xlsx", "pdf")
+        ]
+        missing = [p.name for p in reps if not p.exists()]
+        res.append(
+            {
+                "Проверка": "Отчёты (6 файлов)",
+                "OK": not missing,
+                "Детали": ", ".join(missing),
+            }
+        )
+        raws = list(Path(f"data/raw/{month}").glob("*.json"))
+        fresh = (
+            bool(raws)
+            and (
+                datetime.now(TZ)
+                - datetime.fromtimestamp(max(p.stat().st_mtime for p in raws), TZ)
+            ).days
+            <= 3
+        )
+        res.append({"Проверка": "Свежесть raw ≤3 дн", "OK": fresh, "Детали": ""})
+        y, m = month.split("-")
+        if Path(f"data/golden/{int(m):02d}.{y}.Полный табель.csv").exists():
+            out = _run([sys.executable, "tools/accept_golden.py", "--month", month])
+            ma = re.search(r"Расхождений:\s*(\d+)", out)
+            res.append(
+                {
+                    "Проверка": "accept_golden",
+                    "OK": bool(ma and ma.group(1) == "0"),
+                    "Детали": ma.group(0) if ma else out[-200:],
+                }
+            )
+        st.session_state["close_res"] = res
+    res = st.session_state.get("close_res")
+    if res:
+        st.dataframe(
+            pd.DataFrame(
+                [
+                    {
+                        "Проверка": r["Проверка"],
+                        "Статус": "✅" if r["OK"] else "❌",
+                        "Детали": r["Детали"],
+                    }
+                    for r in res
+                ]
+            ),
+            hide_index=True,
+            width="stretch",
+        )
+        all_ok = all(r["OK"] for r in res)
+        st.caption(
+            "Все зелёные — заморозка разрешена."
+            if all_ok
+            else "Есть красные — заморозка заблокирована."
+        )
+        word = st.text_input("Слово подтверждения", key="close_word")
+        if st.button("Принять как golden (raw + final)"):
+            if not all_ok:
+                st.error("Чек-лист не зелёный.")
+            elif word != "ПРИНЯТЬ":
+                st.error("Введите ПРИНЯТЬ.")
+            else:
+                st.code(
+                    _run(
+                        [
+                            sys.executable,
+                            "tools/freeze_golden.py",
+                            "--month",
+                            month,
+                            "--confirm",
+                        ]
+                    )
+                )
+
+
+def page_status(con: sqlite3.Connection, settings: object, month: str) -> None:
+    st.header("Статус / контекст")
+    st.code(_run(["git", "log", "-1", "--oneline"]))
+    lr = Path(settings.data_dir) / "last_run.txt"  # type: ignore[attr-defined]
+    st.write(
+        f"last_run: {lr.read_text(encoding='utf-8').strip() if lr.exists() else 'нет'}"
+    )
+    raws = list(Path(f"data/raw/{month}").glob("*.json"))
+    if raws:
+        mt = datetime.fromtimestamp(max(p.stat().st_mtime for p in raws), TZ)
+        st.write(
+            f"raw {month}: {mt:%Y-%m-%d %H:%M} ({(datetime.now(TZ) - mt).days} дн назад)"
+        )
+    led = Path("data/ledger/writeback.jsonl")
+    n = len(led.read_text(encoding="utf-8").strip().splitlines()) if led.exists() else 0
+    st.write(f"ledger writeback: {n} записей")
+    st.write(
+        f"манифест {month}: {'есть' if Path(f'data/verified/{month}.json').exists() else 'нет'}"
+    )
+    if st.button("Экспорт контекста на Диск (make context-export)"):
+        st.code(_run(["make", "context-export"]))
+
+
 def main() -> None:
     st.set_page_config(page_title="Табель — Арт Полиграфия", layout="wide")
     settings = load_settings()
@@ -593,6 +791,10 @@ def main() -> None:
         page_paper(con, settings, month)
     elif page == "Write-back":
         page_writeback(con, settings, month, names)
+    elif page == "Закрытие":
+        page_close(con, settings, month)
+    elif page == "Статус":
+        page_status(con, settings, month)
     else:
         page_actions(con, settings, month)
 
