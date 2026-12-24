@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import calendar
 import json
 import sqlite3
 import subprocess
@@ -28,6 +29,7 @@ from attendance.timeutil import is_hm
 from attendance.vacations import add as vac_add
 from attendance.vacations import listing as vac_list
 from attendance.vacations import remove as vac_del
+from attendance.writeback.planner import plan as wb_plan
 
 TZ = ZoneInfo("Europe/Moscow")
 ACTIONS = [
@@ -48,6 +50,7 @@ PAGES = [
     "Ростер",
     "Проверка",
     "Бумага",
+    "Write-back",
     "Действия",
 ]
 
@@ -227,11 +230,28 @@ def page_vacations(con: sqlite3.Connection, month: str, names: dict[int, str]) -
     st.header(f"Отпуска — {month}")
     with st.form("add_vacation", clear_on_submit=True):
         who = st.selectbox("Сотрудник", list(names.values()), key="vac_who")
+        preset = st.selectbox(
+            "Период", ["весь месяц", "до конца месяца", "бессрочно (13 мес)", "вручную"]
+        )
         start = st.text_input("Начало (YYYY-MM-DD)", f"{month}-01")
-        end = st.text_input("Окончание (YYYY-MM-DD)", f"{month}-30")
+        end = st.text_input("Окончание (YYYY-MM-DD)", "")
         reason = st.text_input("Причина", "Отпуск")
         source = st.text_input("Источник", "ui")
         if st.form_submit_button("Добавить период"):
+            y, m = (int(x) for x in month.split("-"))
+            last = calendar.monthrange(y, m)[1]
+            if preset == "весь месяц":
+                start, end = f"{month}-01", f"{month}-{last:02d}"
+            elif preset == "до конца месяца":
+                start, end = (
+                    datetime.now(TZ).strftime("%Y-%m-%d"),
+                    f"{month}-{last:02d}",
+                )
+            elif preset.startswith("бессрочно"):
+                start, end = f"{month}-01", f"{y + 1}-{m:02d}-{last:02d}"
+            if not start or not end:
+                st.error("Укажите начало и окончание или выберите пресет.")
+                return
             eid = next(k for k, v in names.items() if v == who)
             try:
                 vid = vac_add(con, eid, start, end, reason, source)
@@ -475,6 +495,80 @@ def page_paper(con: sqlite3.Connection, settings: object, month: str) -> None:
         st.code(r.stdout + r.stderr)
 
 
+def page_writeback(
+    con: sqlite3.Connection, settings: object, month: str, names: dict[int, str]
+) -> None:
+    st.header(f"Write-back — {month}")
+    man = Path(f"data/verified/{month}.json")
+    if man.exists():
+        st.success("Манифест verify-before-push: есть.")
+    else:
+        st.warning("Манифеста нет — бумажные источники заблокированы гейтом в apply.")
+    run_file = Path(settings.data_dir) / "last_run.txt"  # type: ignore[attr-defined]
+    if not run_file.exists():
+        st.warning("Нет last_run.txt — пересоберите табель в «Действиях».")
+        return
+    rows = build_final(con, month, run_file.read_text(encoding="utf-8").strip())
+    pl = wb_plan(con, month, rows)
+    st.metric("Вставок в плане", len(pl))
+    if pl.inserts:
+        st.dataframe(
+            pd.DataFrame(
+                [
+                    {
+                        "emp": i.employee_id,
+                        "ФИО": names.get(i.employee_id, str(i.employee_id)),
+                        "Время": i.event_time.strftime("%Y-%m-%d %H:%M"),
+                        "Тип": "in" if i.code == 0 else "out",
+                        "reason": i.reason,
+                    }
+                    for i in pl.inserts
+                ]
+            ),
+            hide_index=True,
+            width="stretch",
+        )
+    if pl.not_pushable:
+        st.caption(
+            "not_pushable — документируемое расхождение; правка только в UI Workly:"
+        )
+        st.dataframe(
+            pd.DataFrame(
+                [
+                    {"emp": e, "ФИО": names.get(e, str(e)), "День": d, "Причина": w}
+                    for e, d, w in pl.not_pushable
+                ]
+            ),
+            hide_index=True,
+            width="stretch",
+        )
+    limit = st.number_input("Батч-лимит", min_value=1, max_value=200, value=25)
+    ok = st.checkbox("Подтверждаю план (сверил таблицу)")
+    if st.button("Применить батч (writeback-apply)"):
+        if not ok:
+            st.error("Отметьте подтверждение.")
+        else:
+            r = subprocess.run(
+                [
+                    "attendance",
+                    "writeback-apply",
+                    "--month",
+                    month,
+                    "--confirm",
+                    "--limit",
+                    str(int(limit)),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            st.code(r.stdout + r.stderr)
+    led = Path("data/ledger/writeback.jsonl")
+    if led.exists():
+        st.caption("Ledger (последние 10 записей):")
+        st.code("\n".join(led.read_text(encoding="utf-8").strip().splitlines()[-10:]))
+
+
 def main() -> None:
     st.set_page_config(page_title="Табель — Арт Полиграфия", layout="wide")
     settings = load_settings()
@@ -497,6 +591,8 @@ def main() -> None:
         page_verify(con, settings, month)
     elif page == "Бумага":
         page_paper(con, settings, month)
+    elif page == "Write-back":
+        page_writeback(con, settings, month, names)
     else:
         page_actions(con, settings, month)
 
