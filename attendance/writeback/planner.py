@@ -21,6 +21,7 @@ from ..merge import FinalRow
 from .models import Insert, InsertPlan
 
 TZ = ZoneInfo("Europe/Moscow")
+LOCAL_ONLY_ID_MIN = 990_000  # локальные сотрудники без Workly: не пушим никогда
 
 
 def _hm(minutes: int) -> str:
@@ -51,6 +52,8 @@ def plan(con: sqlite3.Connection, month: str, rows: list[FinalRow]) -> InsertPla
     year, mon = (int(x) for x in month.split("-"))
 
     for row in rows:
+        if row.employee_id >= LOCAL_ONLY_ID_MIN:
+            continue
         if row.state or row.source == "api":
             continue
         if not row.worked or row.worked <= 0 or row.cin is None or row.cout is None:
