@@ -859,3 +859,11 @@ freeze dry-run и старт сервера; функциональный smoke 
 и бэкап-кнопка в Статус (attendance backup через subprocess). Аддитивно, декабрьский конвейер не тронут.
 Inline-редактор сетки и редактор confidence бумаги — после инспекции page_table/page_paper (schema-first).
 Функциональный smoke чек-листа и новых страниц — pending (процедура в шаге 1).
+
+## Обновление 24.12.2026 — отложенные UX закрыты: inline-сетка + редактор confidence
+Табель: экспандер «Быстрая правка дня» (префилл cin/cout из shifts_final, форма → add_one,
+уникальный source, чекбокс подтверждения; прямых записей в shifts_final нет).
+Бумага: st.data_editor ячеек (confidence high/medium/low), пересохранение JSON с сохранением
+version/month/source/notes/low_confidence; пустые hours отброшены, невалидный confidence→low.
+Техдолг UX (inline-сетка, редактор confidence, Журнал, бэкап-кнопка) — ЗАКРЫТ.
+Функциональный smoke новых виджетов — pending (процедура в шаге 2). Декабрьский конвейер не тронут.

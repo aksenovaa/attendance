@@ -114,7 +114,9 @@ def page_overview(con: sqlite3.Connection, month: str) -> None:
     st.caption("Часы считает Python из events_raw. t12 — только календарь.")
 
 
-def page_table(settings: object, month: str, names: dict[int, str]) -> None:
+def page_table(
+    con: sqlite3.Connection, settings: object, month: str, names: dict[int, str]
+) -> None:
     st.header(f"Табель — {month}")
     path = _csv_path(settings, month)
     if not path.exists():
@@ -127,7 +129,57 @@ def page_table(settings: object, month: str, names: dict[int, str]) -> None:
     st.download_button(
         "Скачать CSV", path.read_bytes(), file_name=path.name, mime="text/csv"
     )
-    st.caption("Сетка только для чтения. Правки — в разделе «Правки».")
+    st.caption(
+        "Сетка только для чтения. Быстрая правка дня — ниже (префилл → confirm)."
+    )
+    with st.expander("Быстрая правка дня (префилл из сетки)"):
+        who2 = st.selectbox("Сотрудник", list(names.values()), key="grid_who")
+        day2 = st.number_input(
+            "День", min_value=1, max_value=31, value=1, key="grid_day"
+        )
+        eid = next(k for k, v in names.items() if v == who2)
+        day_iso = f"{month}-{int(day2):02d}"
+        cur = con.execute(
+            "SELECT cin, cout, worked, state, source, tag FROM shifts_final"
+            " WHERE employee_id=? AND day=? ORDER BY rowid DESC LIMIT 1",
+            (eid, day_iso),
+        ).fetchone()
+        st.write(dict(cur) if cur else "строки нет (день вне сборки)")
+        with st.form("grid_correction", clear_on_submit=True):
+            action = st.selectbox("Действие", ACTIONS, key="grid_action")
+            cin = st.text_input("Приход (HH:MM)", (cur["cin"] or "") if cur else "")
+            cout = st.text_input("Уход (HH:MM)", (cur["cout"] or "") if cur else "")
+            hours = st.text_input("Отработано (HH:MM), для реконструкции", "")
+            note = st.text_input("Основание / примечание", "")
+            source = st.text_input("Источник", "ui")
+            ok = st.checkbox("Подтверждаю: сверил «было» и основание")
+            if st.form_submit_button("Добавить правку"):
+                bad = [
+                    f"{lab}: {val!r}"
+                    for lab, val in (("приход", cin), ("уход", cout), ("часы", hours))
+                    if val and not is_hm(val)
+                ]
+                if bad:
+                    st.error("Не формат HH:MM — " + "; ".join(bad))
+                elif not ok:
+                    st.error("Отметьте подтверждение перед записью.")
+                else:
+                    cid = add_one(
+                        con,
+                        month,
+                        Correction(
+                            employee_id=eid,
+                            day=int(day2),
+                            action=action,
+                            cin=cin or None,
+                            cout=cout or None,
+                            worked=hours or None,
+                            source=f"{source}:{uuid.uuid4().hex[:6]}",
+                            confidence="high",
+                            note=note,
+                        ),
+                    )
+                    st.success(f"Правка id={cid} добавлена. Пересоберите табель.")
 
 
 def page_corrections(
@@ -429,6 +481,40 @@ def page_paper(con: sqlite3.Connection, settings: object, month: str) -> None:
         pp.parent.mkdir(parents=True, exist_ok=True)
         pp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
         st.success(f"Сохранено: {pp} (cells={len(d['cells'])})")
+    pp = Path("data/paper") / name
+    if pp.exists():
+        doc = json.loads(pp.read_text(encoding="utf-8"))
+        cells = doc.get("cells", [])
+        if cells:
+            st.subheader("Редактор ячеек (confidence; low вне итога)")
+            ed = st.data_editor(
+                pd.DataFrame(cells),
+                column_config={
+                    "confidence": st.column_config.SelectboxColumn(
+                        "confidence", options=["high", "medium", "low"]
+                    ),
+                    "day": st.column_config.NumberColumn(
+                        "day", min_value=1, max_value=31
+                    ),
+                },
+                hide_index=True,
+                key="paper_cells_editor",
+            )
+            if st.button("Сохранить ячейки"):
+                recs = ed.fillna("").to_dict("records")
+                clean = []
+                for r in recs:
+                    if not str(r.get("hours", "")).strip():
+                        continue
+                    r["day"] = int(r["day"])
+                    if r.get("confidence") not in ("high", "medium", "low"):
+                        r["confidence"] = "low"
+                    clean.append(r)
+                doc["cells"] = clean
+                pp.write_text(
+                    json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8"
+                )
+                st.success(f"Ячейки сохранены: {pp} ({len(clean)}); low вне итога.")
     paper = st.text_input("Файл для сверки", f"data/paper/{month}_offset_matrix.json")
     if st.button("Сверить (compare_paper)"):
         r = subprocess.run(
@@ -839,7 +925,7 @@ def main() -> None:
     if page == "Обзор":
         page_overview(con, month)
     elif page == "Табель":
-        page_table(settings, month, names)
+        page_table(con, settings, month, names)
     elif page == "Правки":
         page_corrections(con, month, names)
     elif page == "Отпуска":
