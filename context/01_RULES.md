@@ -130,3 +130,8 @@ writeback apply блокирует вставки из paper_adj / synth_paper:*
 по предварительной инспекции (sed целевого блока). Многострочные блоки-якоря запрещены
 (ruff format переносит сигнатуры/списки). Все assert — до записи; запись файлов только
 после успешной проверки всех anchor во всех файлах.
+
+## Один писатель (этап 3, 25.12.2026)
+UI не пишет в БД напрямую: все записи через CLI-subprocess (write_via_cli).
+Удаление правок/отпусков = tombstone в data/ledger/corrections_delete.jsonl + CLI;
+undo кросс-процессный через ledger (corrections-undo / vacation-add).

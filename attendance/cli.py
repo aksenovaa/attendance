@@ -283,6 +283,11 @@ def main() -> None:
     )
     p_rp.add_argument("--shop", choices=["wide", "offset", "all"])
     p_rp.set_defaults(func=cmd_report)
+    p_cd = sub.add_parser("corrections-del")
+    p_cd.add_argument("--id", type=int, required=True)
+    p_cd.set_defaults(func=cmd_corrections_del)
+    p_cu = sub.add_parser("corrections-undo")
+    p_cu.set_defaults(func=cmd_corrections_undo)
 
     p_wp = sub.add_parser("writeback-plan")
     p_wp.add_argument("--month", required=True)
@@ -482,6 +487,24 @@ def cmd_build(args: argparse.Namespace) -> None:
         print(f"  П4 FAIL emp={issue.employee_id} {issue.day}: {issue.kind}")
     for issue in p4_warn[:10]:
         print(f"  П4 WARN emp={issue.employee_id} {issue.day}: {issue.kind}")
+
+
+def cmd_corrections_del(args: argparse.Namespace) -> None:
+    settings = load_settings()
+    con = connect(settings.db_path)
+    from attendance import corrections_ops as ops
+
+    row = ops.delete_correction(con, args.id)
+    print(f"удалено id={args.id}" if row else f"нет id={args.id}")
+
+
+def cmd_corrections_undo(args: argparse.Namespace) -> None:
+    settings = load_settings()
+    con = connect(settings.db_path)
+    from attendance import corrections_ops as ops
+
+    nid = ops.undo_correction(con)
+    print(f"восстановлено id={nid}" if nid else "нет tombstone")
 
 
 def cmd_report(args: argparse.Namespace) -> None:

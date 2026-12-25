@@ -1010,3 +1010,10 @@ Compliance-миграция add_one/vac_add на CLI — этап 3. Functional 
 Семантика: Inbox R2=32 = 20 прошедших + 12 живых (25.12, уход ещё не наступил); analyze=20 (cutoff).
 Не дефект; предложение: отдельная вкладка «Сегодня в работе», баннер R2=прошедшие (по команде).
 Write-пути (черновик→apply, undo, intake→apply, прогон чек-листа) — ещё не продемонстрированы.
+
+## Обновление 25.12.2026 — live-R2 разделён; этап 3 compliance (записи UI через CLI)
+Inbox: r2=прошедшие (20), live=сегодня (12) отдельной вкладкой; баннер R2/сегодня=20/12.
+Этап 3: attendance/ui/write_via_cli.py (add_one/remove_correction/vac_add/vac_del через
+CLI-subprocess); импорт-свап в app.py — все записи UI через CLI (правило одного писателя).
+CLI corrections-del/corrections-undo; core attendance/corrections_ops.py (tombstone-ledger,
+кросс-процессный undo); soft_delete поверх CLI+ledger. Тест test_corrections_ops.
