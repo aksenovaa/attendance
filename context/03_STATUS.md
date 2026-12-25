@@ -992,3 +992,13 @@ test_review_bundle: tools не пакет → загрузка модуля по
 Имена bundle подтверждены верными (Выписка_Рустам.bundle.html/.meta.json).
 Функциональный smoke Inbox/баннер/Действия — pending («smoke позже», решение Андрея).
 Коммит повторён после автоформата hook.
+
+## Обновление 25.12.2026 — UX этап 2
+soft-delete+undo: attendance/ui/soft_delete.py (tombstone data/ledger/corrections_delete.jsonl,
+undo восстанавливает правку/отпуск); экспандер «Отменить последнее удаление» в main.
+Дедуп: раздел Проверка убран из навигации (манифест только в Бумага); ledger-хвост убран из
+Write-back (ledger только в Журнал). read-only Закрытие: build только по явной кнопке
+«Пересобрать перед проверкой», чек-лист читает session close_build_out.
+Выписка: превью итогов (Python) + подсветка R2 + intake заметок TSV → corrections-add (source note:<eid>:<date>).
+Тултипы help= у source/действия; кэш _inbox_cached(ttl=30) + st.cache_data.clear() после записей.
+Compliance-миграция add_one/vac_add на CLI — этап 3. Functional smoke этапа 2 — pending.

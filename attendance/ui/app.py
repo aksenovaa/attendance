@@ -21,15 +21,15 @@ import pandas as pd
 import streamlit as st
 
 from attendance.config import load_settings
-from attendance.intake import Correction, add_one, remove_correction
+from attendance.intake import Correction, add_one
 from attendance.merge import build_final
 from attendance.report.filters import prev_month
 from attendance.report.paths import report_path
 from attendance.store.db import connect
 from attendance.timeutil import is_hm
+from attendance.ui import soft_delete
 from attendance.vacations import add as vac_add
 from attendance.vacations import listing as vac_list
-from attendance.vacations import remove as vac_del
 from attendance.writeback.planner import plan as wb_plan
 
 TZ = ZoneInfo("Europe/Moscow")
@@ -51,7 +51,6 @@ PAGES = [
     "Отпуска",
     "Ростер",
     "Бумага",
-    "Проверка",
     "Write-back",
     "Выписка",
     "Закрытие",
@@ -223,13 +222,18 @@ def page_table(
                 "Действие",
                 ACTIONS,
                 format_func=lambda a: ACTION_LABELS[a][0],
+                help="Пояснение действия — в экспандере «Что означают действия»",
                 key="grid_action",
             )
             cin = st.text_input("Приход (HH:MM)", (cur["cin"] or "") if cur else "")
             cout = st.text_input("Уход (HH:MM)", (cur["cout"] or "") if cur else "")
             hours = st.text_input("Отработано (HH:MM), для реконструкции", "")
             note = st.text_input("Основание / примечание", "")
-            source = st.text_input("Источник", "ui")
+            source = st.text_input(
+                "Источник",
+                "ui",
+                help="Уникальный source; bucket с тем же source заменяется целиком",
+            )
             ok = st.checkbox("Подтверждаю: сверил «было» и основание")
             if st.form_submit_button("Добавить правку"):
                 bad = [
@@ -293,7 +297,10 @@ def page_corrections(
             st.caption("Правок по этому дню нет.")
     with st.form("add_correction", clear_on_submit=True):
         action = st.selectbox(
-            "Действие", ACTIONS, format_func=lambda a: ACTION_LABELS[a][0]
+            "Действие",
+            ACTIONS,
+            format_func=lambda a: ACTION_LABELS[a][0],
+            help="Пояснение действия — в экспандере «Что означают действия»",
         )
         cin = st.text_input("Приход (HH:MM)", "")
         cout = st.text_input("Уход (HH:MM)", "")
@@ -362,7 +369,7 @@ def page_corrections(
         con.commit()
         st.success("Принято.")
     if right.button("Удалить правку"):
-        st.success(f"Удалено: {remove_correction(con, int(cid))}")
+        st.success(f"Удалено: {soft_delete.remove_correction(con, int(cid))}")
 
 
 def page_vacations(con: sqlite3.Connection, month: str, names: dict[int, str]) -> None:
@@ -425,7 +432,7 @@ def page_vacations(con: sqlite3.Connection, month: str, names: dict[int, str]) -
     )
     vid = st.number_input("id отпуска", min_value=1, value=1, key="vac_id")
     if st.button("Удалить период"):
-        st.success(f"Удалено: {vac_del(con, int(vid))}")
+        st.success(f"Удалено: {soft_delete.remove_vacation(con, int(vid))}")
 
 
 def page_actions(con: sqlite3.Connection, settings: object, month: str) -> None:
@@ -768,10 +775,6 @@ def page_writeback(
                 check=False,
             )
             st.code(r.stdout + r.stderr)
-    led = Path("data/ledger/writeback.jsonl")
-    if led.exists():
-        st.caption("Ledger (последние 10 записей):")
-        st.code("\n".join(led.read_text(encoding="utf-8").strip().splitlines()[-10:]))
 
 
 def _run(cmd: list[str]) -> str:
@@ -782,9 +785,15 @@ def _run(cmd: list[str]) -> str:
 def page_close(con: sqlite3.Connection, settings: object, month: str) -> None:
     st.header(f"Закрытие месяца — {month}")
     st.caption("Гейт: все проверки зелёные + слово ПРИНЯТЬ → заморозка raw+final.")
+    if st.button("Пересобрать перед проверкой (создаёт run)"):
+        st.session_state["close_build_out"] = _run(
+            ["attendance", "build", "--month", month]
+        )
+        st.cache_data.clear()
+    st.caption("Чек-лист читает последнюю сборку; П3/П4 — из «Пересобрать».")
     if st.button("Запустить проверки"):
         res: list[dict] = []
-        out = _run(["attendance", "build", "--month", month])
+        out = st.session_state.get("close_build_out", "")
         m3 = re.search(r"П3 FAIL=(\d+)", out)
         m4 = re.search(r"П4 FAIL=(\d+)", out)
         res.append(
@@ -1080,6 +1089,84 @@ def page_extract(
         st.code(r.stdout + r.stderr)
         if r.returncode == 0:
             st.success("Выписка сформирована")
+            run = con.execute(
+                "SELECT run_id FROM shifts_final WHERE day LIKE ? ORDER BY rowid DESC LIMIT 1",
+                (f"{month}%",),
+            ).fetchone()
+            rid = run["run_id"] if run else ""
+            ids = [k for k, v in names.items() if (not selected or v in selected)]
+            tot, r2days = {}, []
+            for eid in ids:
+                rs = list(
+                    con.execute(
+                        "SELECT day, cin, cout, worked_min FROM shifts_final"
+                        " WHERE run_id=? AND employee_id=? AND day LIKE ?",
+                        (rid, eid, f"{month}%"),
+                    )
+                )
+                s = sum(r["worked_min"] or 0 for r in rs)
+                tot[names[eid]] = f"{s // 60}:{s % 60:02d}"
+                r2days += [
+                    f"{names[eid]} {r['day']}"
+                    for r in rs
+                    if (r["cin"] or "") and not (r["cout"] or "")
+                ]
+            st.subheader("Итоги (Python)")
+            st.dataframe(
+                pd.DataFrame([{"Сотрудник": k, "Часы": v} for k, v in tot.items()]),
+                hide_index=True,
+                width="stretch",
+            )
+            if r2days:
+                st.warning("R2 (нет ухода): " + "; ".join(r2days))
+            with st.expander("Заметки сотрудника (intake TSV)"):
+                st.caption(
+                    "Строки: день;приход;уход;часы;примечание. Часы пусто — посчитает Python."
+                )
+                who_n = st.selectbox(
+                    "Сотрудник заметок", list(names.values()), key="intake_who"
+                )
+                txt = st.text_area("TSV", height=120, key="intake_txt")
+                okn = st.checkbox("Подтверждаю заметки", key="intake_ok")
+                if st.button("Внести заметки (corrections-add)"):
+                    if not okn:
+                        st.error("Отметьте подтверждение")
+                    else:
+                        eid_n = next(k for k, v in names.items() if v == who_n)
+                        lines = [
+                            "employee;day;cin;cout;hours;action;confidence;source;note"
+                        ]
+                        for ln in txt.splitlines():
+                            pp = [x.strip() for x in ln.split(";")]
+                            if len(pp) < 2 or not pp[0]:
+                                continue
+                            d, cin, cout, hrs, note = (pp + ["", "", "", ""])[:5]
+                            lines.append(
+                                f"{who_n};{d};{cin};{cout};{hrs};set;high;"
+                                f"note:{eid_n}:{datetime.now(TZ).date().isoformat()};{note}"
+                            )
+                        fp = Path(settings.out_dir) / f"intake_{month}_{eid_n}.csv"  # type: ignore[attr-defined]
+                        fp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+                        r2 = subprocess.run(
+                            [
+                                "attendance",
+                                "corrections-add",
+                                "--month",
+                                month,
+                                "--file",
+                                str(fp),
+                            ],
+                            capture_output=True,
+                            text=True,
+                            check=False,
+                        )
+                        st.code(r2.stdout + r2.stderr)
+                        if r2.returncode == 0:
+                            st.cache_data.clear()
+                            st.success(
+                                "Заметки внесены. Пересоберите в «Действия» и перегенерируйте выписку."
+                            )
+
             for f in fmts:
                 # ищем свежесозданный файл Выписка_*
                 import glob
@@ -1112,7 +1199,7 @@ HELP_PAGES["Inbox"] = (
 
 
 def render_banner(con: sqlite3.Connection, settings: object, month: str) -> None:
-    from attendance.ui.inbox_logic import inbox_rows, last_run
+    from attendance.ui.inbox_logic import last_run
 
     run = last_run(con, month)
     raws = list(Path(f"data/raw/{month}").glob("*.json"))
@@ -1125,7 +1212,7 @@ def render_banner(con: sqlite3.Connection, settings: object, month: str) -> None
         else -1
     )
     man = Path(f"data/verified/{month}.json").exists()
-    q = inbox_rows(con, month)
+    q = _inbox_cached(month, run)
     c = st.columns(6)
     c[0].metric("Месяц", month)
     c[1].metric("run", run[:6] if run else "—")
@@ -1141,7 +1228,7 @@ def page_inbox(
     from attendance.ui import inbox_logic as il
 
     st.header(f"Очередь решений — {month}")
-    q = il.inbox_rows(con, month)
+    q = _inbox_cached(month, il.last_run(con, month))
     t1, t2, t3 = st.tabs(
         [
             f"R2 ({len(q['r2'])})",
@@ -1160,7 +1247,10 @@ def page_inbox(
         who = st.selectbox("Сотрудник", list(names.values()))
         day = st.number_input("День", 1, 31, 1)
         action = st.selectbox(
-            "Действие", ACTIONS, format_func=lambda a: ACTION_LABELS[a][0]
+            "Действие",
+            ACTIONS,
+            format_func=lambda a: ACTION_LABELS[a][0],
+            help="Пояснение действия — в экспандере «Что означают действия»",
         )
         cin = st.text_input("Приход", "")
         cout = st.text_input("Уход", "")
@@ -1207,9 +1297,18 @@ def page_inbox(
                 st.code(r.stdout + r.stderr)
                 if r.returncode == 0:
                     il.clear_draft(month)
+                    st.cache_data.clear()
                     st.success("Применено. Пересоберите в «Действия».")
     else:
         st.info("Черновиков нет.")
+
+
+@st.cache_data(ttl=30)
+def _inbox_cached(month: str, run_id: str) -> dict:
+    from attendance.ui.inbox_logic import inbox_rows
+
+    con = connect(load_settings().db_path)
+    return inbox_rows(con, month)
 
 
 def main() -> None:
@@ -1223,6 +1322,12 @@ def main() -> None:
         "Раздел", PAGES, format_func=lambda pg: PAGE_LABELS.get(pg, pg)
     )
     render_banner(con, settings, month)
+    if soft_delete.LAST:
+        with st.expander("Отменить последнее удаление"):
+            st.json(soft_delete.LAST)
+            if st.button("Восстановить"):
+                st.success(soft_delete.undo_last(con))
+                st.cache_data.clear()
     with st.expander("Подсказка: что делает этот раздел"):
         st.markdown(HELP_PAGES.get(page, ""))
     if page == "Обзор":
@@ -1235,8 +1340,6 @@ def main() -> None:
         page_vacations(con, month, names)
     elif page == "Ростер":
         page_roster(con, settings, month)
-    elif page == "Проверка":
-        page_verify(con, settings, month)
     elif page == "Бумага":
         page_paper(con, settings, month)
     elif page == "Write-back":
