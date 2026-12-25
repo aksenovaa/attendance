@@ -25,6 +25,8 @@ from attendance.intake import Correction, add_one, remove_correction
 from attendance.merge import build_final, check3
 from attendance.report.csv_ import order_from_rows
 from attendance.report.csv_ import write as write_csv
+from attendance.report.filters import prev_month
+from attendance.report.paths import report_path
 from attendance.store.db import connect
 from attendance.timeutil import is_hm
 from attendance.vacations import add as vac_add
@@ -60,6 +62,77 @@ PAGES = [
 ]
 
 
+PAGE_LABELS = {
+    "Обзор": "Сводка месяца",
+    "Табель": "Табель (сетка дней)",
+    "Правки": "Правки дней",
+    "Отпуска": "Отпуска и отсутствия",
+    "Ростер": "Сотрудники и цеха",
+    "Проверка": "Проверка бумаги (манифест)",
+    "Бумага": "Бумага офсета (сканы)",
+    "Write-back": "Запись в Workly",
+    "Выписка": "Выписка по сотрудникам",
+    "Закрытие": "Закрытие месяца",
+    "Статус": "Статус системы",
+    "Журнал": "Журнал операций",
+    "Действия": "Пересборка отчётов",
+}
+
+ACTION_LABELS = {
+    "set": (
+        "Задать смену",
+        "Заменить приход/уход дня целиком, когда известны верные времена.",
+    ),
+    "add": ("Добавить пару", "Добавить вторую пару приход-уход к дню (мультипара)."),
+    "recon_logout": (
+        "Восстановить уход",
+        "Приход верен, уход потерян — задать только уход.",
+    ),
+    "recon_login": (
+        "Восстановить приход",
+        "Уход верен, приход потерян — задать только приход.",
+    ),
+    "glitch": (
+        "Глюк (сбой отметок)",
+        "Обнулить день: отметки ошибочны, часы не начисляются.",
+    ),
+    "dayoff": ("Выходной", "Пометить день выходным, часы обнулить."),
+    "vacation": (
+        "Отпуск (день)",
+        "Пометить день отпуском; для периода используйте раздел Отпуска.",
+    ),
+    "keep": (
+        "Оставить как в Workly",
+        "Подтвердить данные Workly без изменений (решение по расхождению).",
+    ),
+}
+
+HELP_PAGES = {
+    "Обзор": "Счётчики: сотрудников, событий, правок, очередь, отпуска. Только чтение.",
+    "Табель": "Сетка дней только для чтения. Быстрая правка дня — в экспандере ниже: "
+    "префилл из сетки, чекбокс подтверждения, запись через правки (source ui:<hex>).",
+    "Правки": "Форма правки дня: сотрудник, день, действие (с пояснением), времена HH:MM, "
+    "основание. Показывает «было» и существующие правки дня. После добавления — пересборка в «Действия».",
+    "Отпуска": "Периоды отпусков/отсутствий (локально, в Workly не пишутся). Пресеты: весь месяц, "
+    "до конца месяца, бессрочно (13 мес), вручную. Влияют на состояние дней в табеле.",
+    "Ростер": "Сотрудники: цех (wide/offset) и исключение из табеля. Guard: пустой маппинг и пустой "
+    "цех у активных запрещены. Применение — через roster-apply, влияет на итоги цехов.",
+    "Проверка": "Манифест verify-before-push: без него write-back бумажных источников заблокирован. "
+    "Dry-run сверка и --confirm после утверждения списка генерируемых дней.",
+    "Бумага": "Скан → архив в data/scans; JSON по PAPER_PROMPT вставляем сюда; сверка compare_paper; "
+    "арбитраж (dry-run → подтверждение списка → применение); редактор confidence ячеек.",
+    "Write-back": "План вставок в Workly таблицей, батч-лимит, подтверждение, apply через CLI с гейтом; "
+    "хвост ledger для аудита и возобновления.",
+    "Выписка": "Отчёт по подмножеству сотрудников и дат (пресеты: текущий/прошлый месяц, 7/14/30 дней, "
+    "произвольный). Производная от build_final, конвейер не меняет.",
+    "Закрытие": "Чек-лист закрытия месяца: П3/П4/П5, очередь пуста, бумага сверена, план=0, манифест, "
+    "отчёты, свежесть. Заморозка golden только при всех зелёных + слово ПРИНЯТЬ.",
+    "Статус": "Коммит, last_run, возраст raw, ledger, манифест; бэкап БД и экспорт контекста кнопками.",
+    "Журнал": "Правки из БД и ledger (writeback, employees_create) — только чтение, для аудита.",
+    "Действия": "Пересборка табеля (build + report CSV). pull остаётся в CLI — сетевая операция.",
+}
+
+
 def _employees(con: sqlite3.Connection) -> dict[int, str]:
     query = (
         "SELECT employee_id, full_name FROM employees"
@@ -74,7 +147,7 @@ def _employees(con: sqlite3.Connection) -> dict[int, str]:
 
 
 def _csv_path(settings: object, month: str) -> Path:
-    return settings.out_dir / f"{month}.Полный табель.csv"  # type: ignore[attr-defined]
+    return report_path(settings.out_dir, month, "Полный табель", "csv")  # type: ignore[attr-defined]
 
 
 def _block(df: pd.DataFrame, name: str) -> pd.DataFrame:
@@ -147,7 +220,12 @@ def page_table(
         ).fetchone()
         st.write(dict(cur) if cur else "строки нет (день вне сборки)")
         with st.form("grid_correction", clear_on_submit=True):
-            action = st.selectbox("Действие", ACTIONS, key="grid_action")
+            action = st.selectbox(
+                "Действие",
+                ACTIONS,
+                format_func=lambda a: ACTION_LABELS[a][0],
+                key="grid_action",
+            )
             cin = st.text_input("Приход (HH:MM)", (cur["cin"] or "") if cur else "")
             cout = st.text_input("Уход (HH:MM)", (cur["cout"] or "") if cur else "")
             hours = st.text_input("Отработано (HH:MM), для реконструкции", "")
@@ -186,7 +264,10 @@ def page_table(
 def page_corrections(
     con: sqlite3.Connection, month: str, names: dict[int, str]
 ) -> None:
-    st.header(f"Правки — {month}")
+    st.header(f"Правки дней — {month}")
+    with st.expander("Что означают действия"):
+        for code, (label, desc) in ACTION_LABELS.items():
+            st.markdown(f"**{label}** (`{code}`) — {desc}")
     who = st.selectbox("Сотрудник", list(names.values()), key="corr_who")
     day = st.number_input("День", min_value=1, max_value=31, value=1, key="corr_day")
     eid = next(k for k, v in names.items() if v == who)
@@ -212,7 +293,9 @@ def page_corrections(
         else:
             st.caption("Правок по этому дню нет.")
     with st.form("add_correction", clear_on_submit=True):
-        action = st.selectbox("Действие", ACTIONS)
+        action = st.selectbox(
+            "Действие", ACTIONS, format_func=lambda a: ACTION_LABELS[a][0]
+        )
         cin = st.text_input("Приход (HH:MM)", "")
         cout = st.text_input("Уход (HH:MM)", "")
         hours = st.text_input("Отработано (HH:MM), для реконструкции", "")
@@ -284,7 +367,12 @@ def page_corrections(
 
 
 def page_vacations(con: sqlite3.Connection, month: str, names: dict[int, str]) -> None:
-    st.header(f"Отпуска — {month}")
+    st.header(f"Отпуска и отсутствия — {month}")
+    with st.expander("Как пользоваться"):
+        st.markdown(
+            "Период задаётся пресетом или вручную; запись локальная (в Workly не пишется). "
+            "Дни периода получают состояние Отпуск в табеле; правка дня сильнее отпуска."
+        )
     with st.form("add_vacation", clear_on_submit=True):
         who = st.selectbox("Сотрудник", list(names.values()), key="vac_who")
         preset = st.selectbox(
@@ -991,7 +1079,12 @@ def page_extract(
                 import glob
 
                 matches = sorted(
-                    glob.glob(str(Path(settings.out_dir) / f"{month}.*Выписка*.{f}")),  # type: ignore[attr-defined]
+                    glob.glob(
+                        str(
+                            Path(settings.out_dir)
+                            / f"{(prev_month(month) if preset == 'last' else month)}.*Выписка*.{f}"
+                        )
+                    ),  # type: ignore[attr-defined]
                     key=lambda x: Path(x).stat().st_mtime,
                     reverse=True,
                 )
@@ -1012,7 +1105,11 @@ def main() -> None:
     names = _employees(con)
     st.sidebar.title("Табель")
     month = st.sidebar.text_input("Месяц (YYYY-MM)", datetime.now(TZ).strftime("%Y-%m"))
-    page = st.sidebar.radio("Раздел", PAGES)
+    page = st.sidebar.radio(
+        "Раздел", PAGES, format_func=lambda pg: PAGE_LABELS.get(pg, pg)
+    )
+    with st.expander("Подсказка: что делает этот раздел"):
+        st.markdown(HELP_PAGES.get(page, ""))
     if page == "Обзор":
         page_overview(con, month)
     elif page == "Табель":

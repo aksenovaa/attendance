@@ -90,3 +90,10 @@ def test_apply_filters_full_month_stem():
         con, rows, names, "2026-12", None, None, None, None, None
     )
     assert meta["name_stem"] == "Полный табель"
+
+
+def test_prev_month():
+    from attendance.report.filters import prev_month
+
+    assert prev_month("2026-12") == "2026-11"
+    assert prev_month("2026-01") == "2025-12"

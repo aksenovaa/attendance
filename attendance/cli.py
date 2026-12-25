@@ -18,7 +18,8 @@ from .merge import build_final, check3
 from .reconcile import reconcile, write_report
 from .reconcile_events import reconcile_events
 from .report.csv_ import write as write_csv
-from .report.filters import apply_report_filters
+from .report.filters import apply_report_filters, prev_month
+from .report.paths import report_path
 from .store.db import connect
 
 
@@ -484,6 +485,9 @@ def cmd_build(args: argparse.Namespace) -> None:
 
 
 def cmd_report(args: argparse.Namespace) -> None:
+    if getattr(args, "preset", None) == "last":
+        args.month = prev_month(args.month)
+        args.preset = None
     settings = load_settings()
     con = connect(settings.db_path)
     run_id = (settings.data_dir / "last_run.txt").read_text("utf-8").strip()
@@ -539,17 +543,17 @@ def cmd_report(args: argparse.Namespace) -> None:
         stem = base
     for fmt in args.format or ["csv"]:
         if fmt == "csv":
-            out = settings.out_dir / f"{args.month}.{stem}.csv"
+            out = report_path(settings.out_dir, args.month, stem, "csv")
             write_csv(out, args.month, rows, names, order=order)
         elif fmt == "xlsx":
             from .report.xlsx_ import write_xlsx
 
-            out = settings.out_dir / f"{args.month}.{stem}.xlsx"
+            out = report_path(settings.out_dir, args.month, stem, "xlsx")
             write_xlsx(out, args.month, rows, names, order=order)
         else:
             from .report.pdf_ import write_pdf
 
-            out = settings.out_dir / f"{args.month}.{stem}.pdf"
+            out = report_path(settings.out_dir, args.month, stem, "pdf")
             write_pdf(out, args.month, rows, names, order=order)
         print(f"Записано: {out}")
 
@@ -605,7 +609,7 @@ def cmd_check_format(args: argparse.Namespace) -> None:
     from .checks_p5 import check5
 
     settings = load_settings()
-    path = settings.out_dir / f"{args.month}.Полный табель.csv"
+    path = report_path(settings.out_dir, args.month, "Полный табель", "csv")
     if not path.exists():
         raise SystemExit(f"нет файла {path}; сначала report")
     issues = check5(path)

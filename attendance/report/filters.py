@@ -26,6 +26,11 @@ def _parse_iso(s: str) -> date:
     return date.fromisoformat(s)
 
 
+def prev_month(month: str) -> str:
+    y, m = (int(x) for x in month.split("-"))
+    return f"{y - 1}-12" if m == 1 else f"{y}-{m - 1:02d}"
+
+
 def resolve_date_range(
     month: str, preset: str | None, from_date: str | None, to_date: str | None
 ) -> tuple[date, date]:

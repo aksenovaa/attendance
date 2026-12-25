@@ -6,6 +6,8 @@ import argparse
 import shutil
 from pathlib import Path
 
+from attendance.report.paths import report_path
+
 
 def main() -> None:
     ap = argparse.ArgumentParser()
@@ -13,7 +15,7 @@ def main() -> None:
     ap.add_argument("--confirm", action="store_true")
     a = ap.parse_args()
     y, m = a.month.split("-")
-    ours = Path(f"out/{a.month}.Полный табель.csv")
+    ours = report_path("out", a.month, "Полный табель", "csv")
     raw = Path(f"data/raw/{a.month}")
     gf = Path(f"data/golden/{int(m):02d}.{y}.Полный табель.csv")
     gr = Path(f"data/golden/raw-{a.month}")
