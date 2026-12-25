@@ -1017,3 +1017,13 @@ Inbox: r2=прошедшие (20), live=сегодня (12) отдельной �
 CLI-subprocess); импорт-свап в app.py — все записи UI через CLI (правило одного писателя).
 CLI corrections-del/corrections-undo; core attendance/corrections_ops.py (tombstone-ledger,
 кросс-процессный undo); soft_delete поверх CLI+ledger. Тест test_corrections_ops.
+
+## Обновление 25.12.2026 — фикс краха UI (soft_delete.LAST) и красных тестов
+Причина: патч этапа 3 оборвался на первом anchor (импорт-строка изменена ruff F401 в этапе 2),
+но soft_delete.py переписан отдельной командой → app.py ссылался на удалённый LAST.
+Коммит 0987df5 ушёл с красными тестами (hooks гоняют только ruff) — процессная ошибка.
+Фикс: soft_delete.LAST -> last_tombstone() (2 места); test_soft_delete переписан на моки
+write_via_cli (без реального CLI); test_corrections_ops assert на восстановление строки
+(rowid переиспользуется после DELETE, nid==cid — норма).
+Правило: коммит только при зелёных pytest (добавить pytest в pre-commit — следующим шагом).
+Live-R2 split и import-swap этапа 3 в app.py/inbox_logic НЕ применены — доделать после инспекции.

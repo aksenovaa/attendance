@@ -16,5 +16,11 @@ def test_delete_undo(tmp_path, monkeypatch):
     assert ops.delete_correction(con, cid) is not None
     assert ops.last_tombstone()["kind"] == "correction"
     nid = ops.undo_correction(con)
-    assert nid and nid != cid
+    assert nid is not None
+    assert (
+        con.execute(
+            "SELECT COUNT(*) FROM corrections WHERE month='2026-10'"
+        ).fetchone()[0]
+        == 1
+    )
     assert ops.last_tombstone() is None

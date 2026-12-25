@@ -1322,9 +1322,9 @@ def main() -> None:
         "Раздел", PAGES, format_func=lambda pg: PAGE_LABELS.get(pg, pg)
     )
     render_banner(con, settings, month)
-    if soft_delete.LAST:
+    if soft_delete.last_tombstone():
         with st.expander("Отменить последнее удаление"):
-            st.json(soft_delete.LAST)
+            st.json(soft_delete.last_tombstone())
             if st.button("Восстановить"):
                 st.success(soft_delete.undo_last(con))
                 st.cache_data.clear()

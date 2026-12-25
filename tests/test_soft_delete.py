@@ -1,31 +1,25 @@
-"""Soft-delete: tombstone в ledger, удаление, undo восстанавливает."""
+"""Soft-delete отпусков: tombstone + undo поверх CLI-обёрток (моки, без реального CLI)."""
 
-from attendance.intake import Correction, add_one
+from attendance import corrections_ops as ops
 from attendance.store.db import connect
 from attendance.ui import soft_delete as sd
+from attendance.ui import write_via_cli as w
+from attendance.vacations import add as vac_add_raw
 
 
-def test_soft_delete_undo(tmp_path, monkeypatch):
-    monkeypatch.setattr(sd, "LEDGER", tmp_path / "led.jsonl")
+def test_remove_vacation_tombstone_and_undo(tmp_path, monkeypatch):
+    monkeypatch.setattr(ops, "LEDGER", tmp_path / "led.jsonl")
+    calls = {}
+    monkeypatch.setattr(w, "vac_del", lambda con, vid: calls.setdefault("del", vid))
+    monkeypatch.setattr(
+        w,
+        "vac_add",
+        lambda con, eid, s, e, r, src: calls.setdefault("add", (eid, s, e)) or 77,
+    )
     con = connect(tmp_path / "t.sqlite")
-    cid = add_one(
-        con,
-        "2026-10",
-        Correction(1, 1, "set", "08:00", "20:00", None, "ui:t", "high", ""),
-    )
-    assert sd.remove_correction(con, cid) == cid
-    assert (
-        con.execute("SELECT COUNT(*) FROM corrections WHERE id=?", (cid,)).fetchone()[0]
-        == 0
-    )
-    assert sd.LAST and sd.LAST["kind"] == "correction"
-    msg = sd.undo_last(con)
-    assert "восстановлена" in msg
-    assert (
-        con.execute(
-            "SELECT COUNT(*) FROM corrections WHERE month='2026-10'"
-        ).fetchone()[0]
-        == 1
-    )
-    assert (tmp_path / "led.jsonl").exists()
-    assert sd.LAST is None
+    vid = vac_add_raw(con, 1, "2026-10-01", "2026-10-05", "тест", "ui:t")
+    assert sd.remove_vacation(con, vid) == vid
+    assert calls["del"] == vid
+    assert sd.last_tombstone()["kind"] == "vacation"
+    assert "отпуск восстановлен id=77" in sd.undo_last(con)
+    assert sd.last_tombstone() is None

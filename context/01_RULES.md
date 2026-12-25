@@ -135,3 +135,7 @@ writeback apply блокирует вставки из paper_adj / synth_paper:*
 UI не пишет в БД напрямую: все записи через CLI-subprocess (write_via_cli).
 Удаление правок/отпусков = tombstone в data/ledger/corrections_delete.jsonl + CLI;
 undo кросс-процессный через ledger (corrections-undo / vacation-add).
+
+## Коммит только при зелёных тестах (25.12.2026)
+pre-commit гоняет только ruff; красный pytest не блокировал коммит 0987df5 (крах UI).
+Правило: перед git commit обязателен pytest -q зелёный; добавить pytest в pre-commit.
