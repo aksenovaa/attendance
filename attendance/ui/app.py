@@ -52,6 +52,7 @@ PAGES = [
     "Проверка",
     "Бумага",
     "Write-back",
+    "Выписка",
     "Закрытие",
     "Статус",
     "Журнал",
@@ -934,6 +935,76 @@ def page_journal(
         _ledger_table(Path("data/ledger/employees_create.jsonl"))
 
 
+def page_extract(
+    con: sqlite3.Connection, settings: object, month: str, names: dict[int, str]
+) -> None:
+    st.header(f"Выписка — {month}")
+    st.caption(
+        "Отчёт по подмножеству сотрудников и дат. Истина — build_final; фильтр post-hoc."
+    )
+
+    with st.form("extract_form"):
+        col1, col2 = st.columns(2)
+        with col1:
+            preset = st.selectbox(
+                "Диапазон",
+                ["current", "last", "7d", "14d", "30d", "custom"],
+                format_func=lambda v: {
+                    "current": "текущий месяц (1..сегодня)",
+                    "last": "прошлый месяц (весь)",
+                    "7d": "последние 7 дней",
+                    "14d": "последние 14 дней",
+                    "30d": "последние 30 дней",
+                    "custom": "произвольный",
+                }[v],
+            )
+            from_d = st.text_input("С даты (YYYY-MM-DD)", f"{month}-01")
+            to_d = st.text_input("По дату (YYYY-MM-DD)", f"{month}-31")
+        with col2:
+            shop = st.selectbox("Цех", ["all", "wide", "offset"])
+            all_names = list(names.values())
+            selected = st.multiselect("Сотрудники (пусто = все)", all_names)
+            fmts = st.multiselect("Форматы", ["csv", "xlsx", "pdf"], default=["csv"])
+            exclude_zero = st.checkbox(
+                "Бухгалтерская версия (без нулевых)", value=False
+            )
+        ok = st.form_submit_button("Сформировать")
+
+    if ok:
+        args = ["attendance", "report", "--month", month, "--preset", preset]
+        if preset == "custom":
+            args += ["--from-date", from_d, "--to-date", to_d]
+        if shop != "all":
+            args += ["--shop", shop]
+        if selected:
+            args += ["--employees", ",".join(selected)]
+        for f in fmts:
+            args += ["--format", f]
+        if exclude_zero:
+            args += ["--exclude-zero"]
+        r = subprocess.run(args, capture_output=True, text=True, check=False)
+        st.code(r.stdout + r.stderr)
+        if r.returncode == 0:
+            st.success("Выписка сформирована")
+            for f in fmts:
+                # ищем свежесозданный файл Выписка_*
+                import glob
+
+                matches = sorted(
+                    glob.glob(str(Path(settings.out_dir) / f"{month}.*Выписка*.{f}")),  # type: ignore[attr-defined]
+                    key=lambda x: Path(x).stat().st_mtime,
+                    reverse=True,
+                )
+                if matches:
+                    p0 = matches[0]
+                    with open(p0, "rb") as fh:
+                        st.download_button(
+                            f"Скачать {Path(p0).name}",
+                            fh.read(),
+                            file_name=Path(p0).name,
+                        )
+
+
 def main() -> None:
     st.set_page_config(page_title="Табель — Арт Полиграфия", layout="wide")
     settings = load_settings()
@@ -964,6 +1035,8 @@ def main() -> None:
         page_status(con, settings, month)
     elif page == "Журнал":
         page_journal(con, settings, month, names)
+    elif page == "Выписка":
+        page_extract(con, settings, month, names)
     else:
         page_actions(con, settings, month)
 

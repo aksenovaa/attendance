@@ -18,6 +18,7 @@ from .merge import build_final, check3
 from .reconcile import reconcile, write_report
 from .reconcile_events import reconcile_events
 from .report.csv_ import write as write_csv
+from .report.filters import apply_report_filters
 from .store.db import connect
 
 
@@ -271,6 +272,15 @@ def main() -> None:
         default=None,
         help="формат вывода (можно несколько); по умолчанию csv",
     )
+    p_rp.add_argument("--employees", help="id или ФИО через запятую (partial match)")
+    p_rp.add_argument(
+        "--from-date", dest="from_date", help="Начало диапазона YYYY-MM-DD"
+    )
+    p_rp.add_argument("--to-date", dest="to_date", help="Конец диапазона YYYY-MM-DD")
+    p_rp.add_argument(
+        "--preset", choices=["current", "last", "7d", "14d", "30d", "custom"]
+    )
+    p_rp.add_argument("--shop", choices=["wide", "offset", "all"])
     p_rp.set_defaults(func=cmd_report)
 
     p_wp = sub.add_parser("writeback-plan")
@@ -482,6 +492,17 @@ def cmd_report(args: argparse.Namespace) -> None:
         r["employee_id"]: " ".join((r["full_name"] or "").split())
         for r in con.execute("SELECT employee_id, full_name FROM employees")
     }
+    rows, names, extract_meta = apply_report_filters(
+        con,
+        rows,
+        names,
+        args.month,
+        args.employees,
+        getattr(args, "from_date", None),
+        getattr(args, "to_date", None),
+        getattr(args, "preset", None),
+        getattr(args, "shop", None),
+    )
     order: list[int] = []
     seen: set[int] = set()
     for r in rows:
@@ -507,6 +528,15 @@ def cmd_report(args: argparse.Namespace) -> None:
         else "Полный табель"
     )
 
+    base = extract_meta["name_stem"]
+    if getattr(args, "exclude_zero", False):
+        stem = (
+            "Табель для бухгалтерии"
+            if base == "Полный табель"
+            else f"{base}_бухгалтерия"
+        )
+    elif base != "Полный табель":
+        stem = base
     for fmt in args.format or ["csv"]:
         if fmt == "csv":
             out = settings.out_dir / f"{args.month}.{stem}.csv"
