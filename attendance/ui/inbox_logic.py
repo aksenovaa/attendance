@@ -8,6 +8,8 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+TZ = ZoneInfo("Europe/Moscow")
+
 DRAFT_HEADER = [
     "employee",
     "day",
@@ -31,12 +33,21 @@ def last_run(con: sqlite3.Connection, month: str) -> str:
 
 def inbox_rows(con: sqlite3.Connection, month: str) -> dict[str, list]:
     run = last_run(con, month)
+    today = datetime.now(TZ).date().isoformat()
     r2 = [
         dict(r)
         for r in con.execute(
             "SELECT employee_id, day, cin FROM shifts_final WHERE run_id=? AND day LIKE ?"
-            " AND state='' AND COALESCE(cin,'')!='' AND COALESCE(cout,'')=''",
-            (run, f"{month}%"),
+            " AND state='' AND COALESCE(cin,'')!='' AND COALESCE(cout,'')='' AND day < ?",
+            (run, f"{month}%", today),
+        )
+    ]
+    live = [
+        dict(r)
+        for r in con.execute(
+            "SELECT employee_id, day, cin FROM shifts_final WHERE run_id=? AND day LIKE ?"
+            " AND state='' AND COALESCE(cin,'')!='' AND COALESCE(cout,'')='' AND day = ?",
+            (run, f"{month}%", today),
         )
     ]
     mp = [
@@ -55,7 +66,7 @@ def inbox_rows(con: sqlite3.Connection, month: str) -> dict[str, list]:
             (month,),
         )
     ]
-    return {"r2": r2, "multipairs": mp, "low": low}
+    return {"r2": r2, "live": live, "multipairs": mp, "low": low}
 
 
 def draft_path(month: str) -> Path:

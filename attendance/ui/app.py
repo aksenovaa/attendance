@@ -21,14 +21,14 @@ import pandas as pd
 import streamlit as st
 
 from attendance.config import load_settings
-from attendance.intake import Correction, add_one
+from attendance.intake import Correction
 from attendance.merge import build_final
 from attendance.report.filters import prev_month
 from attendance.report.paths import report_path
 from attendance.store.db import connect
 from attendance.timeutil import is_hm
 from attendance.ui import soft_delete
-from attendance.vacations import add as vac_add
+from attendance.ui.write_via_cli import add_one, vac_add
 from attendance.vacations import listing as vac_list
 from attendance.writeback.planner import plan as wb_plan
 
