@@ -112,12 +112,19 @@ def apply_report_filters(
 ) -> tuple[list, dict[int, str], dict]:
     emp_set, dropped_emp = resolve_employees(con, names, employees_arg, shop)
     d_from, d_to = resolve_date_range(month, preset, from_date, to_date)
+    y, m = (int(x) for x in month.split("-"))
+
+    def _row_date(row) -> date:
+        d = row.day
+        if isinstance(d, int):
+            return date(y, m, d)  # FinalRow.day — номер дня
+        return date.fromisoformat(str(d)[:10])
 
     filtered_rows = []
     for r in rows:
         if r.employee_id not in emp_set:
             continue
-        rd = date.fromisoformat(r.day)
+        rd = _row_date(r)
         if rd < d_from or rd > d_to:
             continue
         filtered_rows.append(r)

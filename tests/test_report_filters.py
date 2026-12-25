@@ -60,7 +60,7 @@ def test_resolve_employees_by_id():
 def test_apply_filters_empty_raises():
     con = MagicMock()
     con.execute.return_value.fetchall.return_value = []
-    rows = [Row(1, "2026-12-01")]
+    rows = [Row(1, 1)]
     names = {1: "Иванов Иван"}
     with pytest.raises(SystemExit):
         apply_report_filters(
@@ -71,7 +71,7 @@ def test_apply_filters_empty_raises():
 def test_apply_filters_name_stem_extract():
     con = MagicMock()
     con.execute.return_value.fetchall.return_value = []
-    rows = [Row(1, "2026-12-15"), Row(1, "2026-12-16"), Row(2, "2026-12-15")]
+    rows = [Row(1, 15), Row(1, 16), Row(2, 15)]
     names = {1: "Иванов Иван", 2: "Петров Пётр"}
     _, _, meta = apply_report_filters(
         con, rows, names, "2026-12", "иванов", "2026-12-15", "2026-12-24", None, None
@@ -84,7 +84,7 @@ def test_apply_filters_name_stem_extract():
 def test_apply_filters_full_month_stem():
     con = MagicMock()
     con.execute.return_value.fetchall.return_value = []
-    rows = [Row(1, "2026-12-01")]
+    rows = [Row(1, 1)]
     names = {1: "Иванов Иван"}
     _, _, meta = apply_report_filters(
         con, rows, names, "2026-12", None, None, None, None, None
