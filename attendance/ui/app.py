@@ -22,9 +22,7 @@ import streamlit as st
 
 from attendance.config import load_settings
 from attendance.intake import Correction, add_one, remove_correction
-from attendance.merge import build_final, check3
-from attendance.report.csv_ import order_from_rows
-from attendance.report.csv_ import write as write_csv
+from attendance.merge import build_final
 from attendance.report.filters import prev_month
 from attendance.report.paths import report_path
 from attendance.store.db import connect
@@ -46,18 +44,19 @@ ACTIONS = [
     "keep",
 ]
 PAGES = [
+    "Inbox",
     "Обзор",
     "Табель",
     "Правки",
     "Отпуска",
     "Ростер",
-    "Проверка",
     "Бумага",
+    "Проверка",
     "Write-back",
     "Выписка",
     "Закрытие",
-    "Статус",
     "Журнал",
+    "Статус",
     "Действия",
 ]
 
@@ -430,22 +429,29 @@ def page_vacations(con: sqlite3.Connection, month: str, names: dict[int, str]) -
 
 
 def page_actions(con: sqlite3.Connection, settings: object, month: str) -> None:
-    st.header("Действия")
-    st.caption("pull остаётся в CLI: сетевая операция, запускается осознанно.")
-    if st.button("Пересобрать табель (build + report)"):
-        run_id = uuid.uuid4().hex[:12]
-        rows = build_final(con, month, run_id)
-        bad = [r for r in check3(con, month, run_id, rows) if not r.ok]
-        names = _employees(con)
-        out = _csv_path(settings, month)
-        write_csv(out, month, rows, names, order=order_from_rows(rows))
-        Path(settings.data_dir / "last_run.txt").write_text(  # type: ignore[attr-defined]
-            run_id, encoding="utf-8"
-        )
-        st.success(f"Строк: {len(rows)}, run_id={run_id}, П3 FAIL={len(bad)}")
-        st.write(str(out))
-        for r in bad:
-            st.error(f"emp={r.employee_id}: {r.base}+{r.delta} != {r.final}")
+    st.header("Пересборка отчётов")
+    st.caption(
+        "build + report через CLI (правило одного писателя). pull остаётся в CLI."
+    )
+    fmts = st.multiselect("Форматы", ["csv", "xlsx", "pdf"], default=["csv"])
+    if st.button("Пересобрать (build + report)"):
+        with st.status("Пересборка…"):
+            b = subprocess.run(
+                ["attendance", "build", "--month", month],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            st.code(b.stdout + b.stderr)
+            args = ["attendance", "report", "--month", month]
+            for f in fmts:
+                args += ["--format", f]
+            r = subprocess.run(args, capture_output=True, text=True, check=False)
+            st.code(r.stdout + r.stderr)
+        if b.returncode == 0 and r.returncode == 0:
+            st.success("Готово")
+        else:
+            st.error("Ошибка — см. лог выше")
 
 
 def page_roster(con: sqlite3.Connection, settings: object, month: str) -> None:
@@ -1098,6 +1104,114 @@ def page_extract(
                         )
 
 
+PAGE_LABELS["Inbox"] = "Очередь решений"
+HELP_PAGES["Inbox"] = (
+    "Ежедневная работа: R2 (нет ухода), мультипары, low-правки. Строка → черновик → "
+    "превью → подтверждение → corrections-add (CLI). После применения — пересборка в «Действия»."
+)
+
+
+def render_banner(con: sqlite3.Connection, settings: object, month: str) -> None:
+    from attendance.ui.inbox_logic import inbox_rows, last_run
+
+    run = last_run(con, month)
+    raws = list(Path(f"data/raw/{month}").glob("*.json"))
+    age = (
+        (
+            datetime.now(TZ)
+            - datetime.fromtimestamp(max(q.stat().st_mtime for q in raws), TZ)
+        ).days
+        if raws
+        else -1
+    )
+    man = Path(f"data/verified/{month}.json").exists()
+    q = inbox_rows(con, month)
+    c = st.columns(6)
+    c[0].metric("Месяц", month)
+    c[1].metric("run", run[:6] if run else "—")
+    c[2].metric("raw, дн", age if age >= 0 else "нет")
+    c[3].metric("Манифест", "есть" if man else "нет")
+    c[4].metric("R2", len(q["r2"]))
+    c[5].metric("low", len(q["low"]))
+
+
+def page_inbox(
+    con: sqlite3.Connection, settings: object, month: str, names: dict[int, str]
+) -> None:
+    from attendance.ui import inbox_logic as il
+
+    st.header(f"Очередь решений — {month}")
+    q = il.inbox_rows(con, month)
+    t1, t2, t3 = st.tabs(
+        [
+            f"R2 ({len(q['r2'])})",
+            f"Мультипары ({len(q['multipairs'])})",
+            f"low ({len(q['low'])})",
+        ]
+    )
+    with t1:
+        st.dataframe(pd.DataFrame(q["r2"]), hide_index=True, width="stretch")
+    with t2:
+        st.dataframe(pd.DataFrame(q["multipairs"]), hide_index=True, width="stretch")
+    with t3:
+        st.dataframe(pd.DataFrame(q["low"]), hide_index=True, width="stretch")
+    st.subheader("Черновик правки")
+    with st.form("inbox_draft", clear_on_submit=True):
+        who = st.selectbox("Сотрудник", list(names.values()))
+        day = st.number_input("День", 1, 31, 1)
+        action = st.selectbox(
+            "Действие", ACTIONS, format_func=lambda a: ACTION_LABELS[a][0]
+        )
+        cin = st.text_input("Приход", "")
+        cout = st.text_input("Уход", "")
+        hours = st.text_input("Часы", "")
+        note = st.text_input("Основание", "")
+        if st.form_submit_button("В черновик"):
+            il.append_draft(
+                month,
+                {
+                    "employee": who,
+                    "day": str(int(day)),
+                    "cin": cin,
+                    "cout": cout,
+                    "hours": hours,
+                    "action": action,
+                    "confidence": "high",
+                    "source": il.default_source(),
+                    "note": note,
+                },
+            )
+            st.success("Добавлено в черновик")
+    draft = il.read_draft(month)
+    st.subheader(f"Черновики ({len(draft)})")
+    if draft:
+        st.dataframe(pd.DataFrame(draft), hide_index=True, width="stretch")
+        ok = st.checkbox("Подтверждаю список черновиков")
+        if st.button("Применить черновики (corrections-add)"):
+            if not ok:
+                st.error("Отметьте подтверждение")
+            else:
+                r = subprocess.run(
+                    [
+                        "attendance",
+                        "corrections-add",
+                        "--month",
+                        month,
+                        "--file",
+                        str(il.draft_path(month)),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                st.code(r.stdout + r.stderr)
+                if r.returncode == 0:
+                    il.clear_draft(month)
+                    st.success("Применено. Пересоберите в «Действия».")
+    else:
+        st.info("Черновиков нет.")
+
+
 def main() -> None:
     st.set_page_config(page_title="Табель — Арт Полиграфия", layout="wide")
     settings = load_settings()
@@ -1108,6 +1222,7 @@ def main() -> None:
     page = st.sidebar.radio(
         "Раздел", PAGES, format_func=lambda pg: PAGE_LABELS.get(pg, pg)
     )
+    render_banner(con, settings, month)
     with st.expander("Подсказка: что делает этот раздел"):
         st.markdown(HELP_PAGES.get(page, ""))
     if page == "Обзор":
@@ -1134,6 +1249,8 @@ def main() -> None:
         page_journal(con, settings, month, names)
     elif page == "Выписка":
         page_extract(con, settings, month, names)
+    elif page == "Inbox":
+        page_inbox(con, settings, month, names)
     else:
         page_actions(con, settings, month)
 
