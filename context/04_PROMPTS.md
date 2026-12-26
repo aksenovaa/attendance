@@ -31,3 +31,8 @@ match(≤30мин)/paper_only/workly_only/conflict/no_out/glitch и предло
 ## LOCAL_OCR transport (25.12.2026, уточнение)
 stream=True + NDJSON-аккумуляция; TIMEOUT per-read (env OLLAMA_TIMEOUT). Патчить устойчивыми подстроками
 ("stream": False / строка чтения), не многострочным словарём (ruff format переносит).
+
+## LOCAL_OCR post-process (25.12.2026)
+Сырой вывод модели нормализуется tools/normalize_paper.py перед compare: прочерки/пустые вон,
+разнопись имён к ростеру (і→и и др.), вне-ростер опционально вон. compare_paper дополнительно
+фильтрует прочерки (защита от ValueError). confidence модели не является основанием применения.

@@ -62,6 +62,11 @@ def main() -> None:
         (f"{args.month}%",),
     ).fetchone()[0]
     paper = json.loads(Path(args.paper).read_text(encoding="utf-8"))
+    paper["cells"] = [
+        c
+        for c in paper.get("cells", [])
+        if str(c.get("hours", "")).strip() not in ("", "-", "—", "–", "−")
+    ]
 
     by_emp: dict[str, dict[int, int]] = {}
     for cell in paper["cells"]:
