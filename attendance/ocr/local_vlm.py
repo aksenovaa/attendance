@@ -42,7 +42,7 @@ def recognize(image: Path, kind: str, month: str) -> dict:
         {
             "model": MODEL,
             "stream": True,
-            "options": {"temperature": 0, "num_ctx": 8192},
+            "options": {"temperature": 0, "num_ctx": 32768},
             "messages": [
                 {
                     "role": "user",
@@ -71,7 +71,12 @@ def recognize(image: Path, kind: str, month: str) -> dict:
     content = re.sub(
         r"^```(?:json)?|```$", "", content.strip(), flags=re.MULTILINE
     ).strip()
-    d = json.loads(content)
+    try:
+        d = json.loads(content)
+    except json.JSONDecodeError as e:
+        raise SystemExit(
+            f"local_ocr: JSON обрезан/битый ({e}); увеличьте num_ctx или используйте чат"
+        ) from e
     items = d.get("cells") if kind == "paper" else d.get("entries")
     if not isinstance(items, list):
         raise SystemExit("local_ocr: нет cells/entries в ответе модели")
