@@ -288,6 +288,12 @@ def main() -> None:
     p_cd.set_defaults(func=cmd_corrections_del)
     p_cu = sub.add_parser("corrections-undo")
     p_cu.set_defaults(func=cmd_corrections_undo)
+    p_so = sub.add_parser("scan-ocr")
+    p_so.add_argument("--month", required=True)
+    p_so.add_argument("--file", required=True)
+    p_so.add_argument("--kind", choices=["paper", "scan"], default="paper")
+    p_so.add_argument("--out")
+    p_so.set_defaults(func=cmd_scan_ocr)
 
     p_wp = sub.add_parser("writeback-plan")
     p_wp.add_argument("--month", required=True)
@@ -505,6 +511,27 @@ def cmd_corrections_undo(args: argparse.Namespace) -> None:
 
     nid = ops.undo_correction(con)
     print(f"восстановлено id={nid}" if nid else "нет tombstone")
+
+
+def cmd_scan_ocr(args: argparse.Namespace) -> None:
+    import json as _json
+    from pathlib import Path as _P
+
+    from attendance.ocr.local_vlm import recognize
+
+    d = recognize(_P(args.file), args.kind, args.month)
+    out = (
+        _P(args.out)
+        if args.out
+        else _P(f"data/paper/{args.month}_localocr_{args.kind}.json")
+    )
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(_json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+    items = d.get("cells") or d.get("entries") or []
+    low = sum(1 for i in items if i.get("confidence") == "low")
+    print(
+        f"local_ocr: {out} | записей={len(items)} low={low} model={d['source']['model']}"
+    )
 
 
 def cmd_report(args: argparse.Namespace) -> None:

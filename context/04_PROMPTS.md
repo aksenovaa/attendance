@@ -27,3 +27,7 @@ match(≤30мин)/paper_only/workly_only/conflict/no_out/glitch и предло
 Календарь: его прошлые месяцы + t12.is_work_day/is_holiday. Профиль: его история, иначе бригада ШФ.
 Распределение: divmod(total, n_days), остаток по +1 мин. cin профильный (seed), cout = cin + worked.
 Метка «реконструкция», note = источник решения. Push разрешён после финального утверждения суммы.
+
+## LOCAL_OCR transport (25.12.2026, уточнение)
+stream=True + NDJSON-аккумуляция; TIMEOUT per-read (env OLLAMA_TIMEOUT). Патчить устойчивыми подстроками
+("stream": False / строка чтения), не многострочным словарём (ruff format переносит).

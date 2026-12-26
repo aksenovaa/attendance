@@ -588,6 +588,36 @@ def page_paper(con: sqlite3.Connection, settings: object, month: str) -> None:
         sp = d / f"{month}_{up.name}"
         sp.write_bytes(up.getbuffer())
         st.success(f"Сохранён: {sp}")
+    with st.expander("Локальное распознавание (Ollama, вариант A)"):
+        scans = sorted(Path("data/scans").glob(f"{month}_*"))
+        if scans:
+            sel = st.selectbox("Скан", [s.name for s in scans], key="ocr_sel")
+            kind = st.selectbox("Тип", ["paper", "scan"], key="ocr_kind")
+            if st.button("Распознать локально"):
+                r = subprocess.run(
+                    [
+                        "attendance",
+                        "scan-ocr",
+                        "--month",
+                        month,
+                        "--file",
+                        str(Path("data/scans") / sel),
+                        "--kind",
+                        kind,
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                st.code(r.stdout + r.stderr)
+                op = Path(f"data/paper/{month}_localocr_{kind}.json")
+                if op.exists():
+                    st.json(json.loads(op.read_text(encoding="utf-8")))
+                    st.caption(
+                        "Черновик local_ocr (cap medium). Сверьте и укажите файл в «Файл для сверки»."
+                    )
+        else:
+            st.info("Нет сканов за месяц в data/scans.")
     txt = st.text_area("JSON по PAPER_PROMPT", height=200)
     name = st.text_input("Имя файла бумаги", f"{month}_offset_matrix.json")
     if st.button("Сохранить бумагу"):

@@ -1035,3 +1035,9 @@ Live-R2 split и import-swap этапа 3 в app.py/inbox_logic НЕ приме�
 импорт-свап add_one/vac_add на write_via_cli (CLI-subprocess, правило одного писателя);
 test_soft_delete переписан с именованной fake-функцией (лямбда переносилась ruff).
 Этап 3 закрыт: все записи UI через CLI; tombstone-ledger + кросс-процессный undo работают.
+
+## Обновление 25.12.2026 — local OCR: streaming-фикс (формат-стабильные anchor)
+ollama ps пуст = idle-выгрузка модели (не диагноз); split смотреть ps во время генерации / ollama show.
+Прошлый streaming-патч не лёг: anchor-строка словаря разнесена ruff format; дисциплина assert-до-записи сработала.
+Фикс устойчивыми подстроками: "stream": False→True; чтение ответа → NDJSON-аккумуляция (idle-timeout устранён).
+Боевой scan-ocr повторён со streaming; compare/diff обёрнуты в &&. local_ocr = второй источник, арбитраж за Андреем.
