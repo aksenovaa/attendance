@@ -42,7 +42,7 @@ def recognize(image: Path, kind: str, month: str) -> dict:
         {
             "model": MODEL,
             "stream": True,
-            "options": {"temperature": 0},
+            "options": {"temperature": 0, "num_ctx": 8192},
             "messages": [
                 {
                     "role": "user",
