@@ -156,8 +156,9 @@ def load_csv(path: Path, con: sqlite3.Connection, month: str) -> list[Correction
 def save(
     con: sqlite3.Connection, month: str, items: list[Correction], source: str
 ) -> tuple[int, int]:
-    """Идемпотентно: заменяем правки этого источника за месяц."""
-    con.execute("DELETE FROM corrections WHERE month=? AND source=?", (month, source))
+    """Идемпотентно: заменяем bucket КАЖДОГО source из items за месяц."""
+    for src in {it.source for it in items} or {source}:
+        con.execute("DELETE FROM corrections WHERE month=? AND source=?", (month, src))
     for it in items:
         con.execute(
             "INSERT INTO corrections (month, employee_id, day, action, cin, cout,"

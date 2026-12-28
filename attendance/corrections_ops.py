@@ -63,3 +63,44 @@ def undo_correction(con: sqlite3.Connection) -> int | None:
     con.commit()
     append({"action": "undo", "kind": "correction", "id": cur.lastrowid})
     return cur.lastrowid
+
+
+def find_duplicates(
+    con: sqlite3.Connection, month: str, source: str | None = None
+) -> list:
+    """Группы (employee_id, day, source), где строк правок больше одной."""
+    return list(
+        con.execute(
+            "SELECT employee_id, day, source, COUNT(*) AS n, MAX(id) AS keep_id"
+            " FROM corrections WHERE month=? AND (? IS NULL OR source=?)"
+            " GROUP BY employee_id, day, source HAVING n > 1"
+            " ORDER BY employee_id, day",
+            (month, source, source),
+        )
+    )
+
+
+def dedup(
+    con: sqlite3.Connection,
+    month: str,
+    source: str | None = None,
+    confirm: bool = False,
+) -> int:
+    """Оставить MAX(id) на (employee_id, day, source); удалённые — tombstone в ledger."""
+    if not confirm:
+        return 0
+    removed = 0
+    for g in find_duplicates(con, month, source):
+        rows = list(
+            con.execute(
+                "SELECT * FROM corrections WHERE month=? AND employee_id=? AND day=?"
+                " AND source=? AND id<>?",
+                (month, g["employee_id"], g["day"], g["source"], g["keep_id"]),
+            )
+        )
+        for r in rows:
+            append({"action": "dedup", "kind": "correction", "row": dict(r)})
+            con.execute("DELETE FROM corrections WHERE id=?", (r["id"],))
+            removed += 1
+    con.commit()
+    return removed

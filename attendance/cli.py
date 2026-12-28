@@ -294,6 +294,11 @@ def main() -> None:
     p_so.add_argument("--kind", choices=["paper", "scan"], default="paper")
     p_so.add_argument("--out")
     p_so.set_defaults(func=cmd_scan_ocr)
+    p_dd = sub.add_parser("corrections-dedup")
+    p_dd.add_argument("--month", required=True)
+    p_dd.add_argument("--source")
+    p_dd.add_argument("--confirm", action="store_true")
+    p_dd.set_defaults(func=cmd_corrections_dedup)
 
     p_wp = sub.add_parser("writeback-plan")
     p_wp.add_argument("--month", required=True)
@@ -424,6 +429,27 @@ def cmd_corrections_add(args: argparse.Namespace) -> None:
     source = items[0].source if items else path.stem
     count, pending = save(con, args.month, items, source)
     print(f"{args.month}: принято {count}, в очередь подтверждения {pending}")
+
+
+def cmd_corrections_dedup(args: argparse.Namespace) -> None:
+    """Дубли правок: одна строка на (employee_id, day, source). Dry-run по умолчанию."""
+    settings = load_settings()
+    con = connect(settings.db_path)
+    from attendance import corrections_ops as ops
+
+    groups = ops.find_duplicates(con, args.month, args.source)
+    extra = sum(g["n"] - 1 for g in groups)
+    print(f"{args.month}: групп с дублями {len(groups)}, лишних строк {extra}")
+    for g in groups:
+        print(
+            f"  emp={g['employee_id']} д{g['day']:02d} {g['source']}:"
+            f" {g['n']} -> 1 (keep id={g['keep_id']})"
+        )
+    if not args.confirm:
+        print("dry-run: ничего не удалено; --confirm для чистки (tombstone в ledger)")
+        return
+    removed = ops.dedup(con, args.month, args.source, confirm=True)
+    print(f"удалено дублей: {removed} (tombstone в ledger)")
 
 
 def cmd_corrections_review(args: argparse.Namespace) -> None:

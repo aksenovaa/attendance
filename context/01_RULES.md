@@ -149,3 +149,10 @@ pre-commit гоняет только ruff; красный pytest не блоки
 source IN paper_adj / synth_paper:* / synth_r9), а не из повторной сверки:
 после локального применения генераций категория paper_only пуста и CSV пустеет.
 Манифест хранит days и list_source; generated_days = длина этого списка.
+
+## corrections: multi-source и дедуп (28.12.2026)
+intake.save заменяет bucket КАЖДОГО source из items (ранее — только items[0].source,
+из-за чего multi-source файл накапливал дубли второго источника при повторном применении).
+Дубли реестра чистятся CLI: attendance corrections-dedup --month [--source] [--confirm];
+dry-run по умолчанию, удалённые строки — tombstone (action=dedup) в corrections_delete.jsonl.
+Манифест считает уникальные дни, поэтому дубли реестра не влияли на него и на итоги отчёта.
