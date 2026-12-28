@@ -1,11 +1,12 @@
-"""B: П4b не WARN-ит суточную смену (worked ≈ span + 1440), но ловит прочих рассогласований."""
+"""B: П4b не WARN-ит суточную смену (worked ≈ span + 1440), но ловит рассогласования."""
 
 from types import SimpleNamespace
 
 from attendance.checks_p4 import check4_edited
 
 
-def _row(worked, cin="08:01", cout="08:04", pairs=1):
+def _row(worked, cin=481, cout=484, pairs=1):
+    # cin/cout — МИНУТЫ (контракт duration_min): 08:01=481, 08:04=484 → span=3
     return SimpleNamespace(
         employee_id=1,
         day=18,
@@ -27,7 +28,7 @@ def test_overnight_shift_no_warn():
 
 
 def test_exact_day_no_warn():
-    assert check4_edited([_row(1440, cin="05:02", cout="05:02")]) == []
+    assert check4_edited([_row(1440, cin=302, cout=302)]) == []  # 05:02 → span=1440
 
 
 def test_mismatch_still_warns():

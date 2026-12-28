@@ -16,21 +16,23 @@ from zoneinfo import ZoneInfo
 
 
 def generated_days_from_corrections(con, month: str) -> list[str]:
-    """Реальный список генерируемых дней: реестр правок утверждённых источников.
+    """Список ГЕНЕРИРУЕМЫХ ДНЕЙ месяца: уникальные (сотрудник, день) из реестра правок.
 
     CSV от apply_paper_adjudication пуст, если генерации уже применены локально,
-    поэтому источник истины для манифеста — corrections, а не повторная сверка.
+    поэтому источник истины — corrections. Считаем ДНИ, а не строки правок:
+    дубли строк в реестре не должны раздувать манифест.
     """
     rows = con.execute(
-        "SELECT c.employee_id, c.day, c.action, c.source, e.full_name"
+        "SELECT c.employee_id, c.day, MIN(c.action) AS action,"
+        " GROUP_CONCAT(DISTINCT c.source) AS sources, MAX(e.full_name) AS full_name"
         " FROM corrections c LEFT JOIN employees e ON e.employee_id = c.employee_id"
         " WHERE c.month=? AND c.accepted=1"
         " AND (c.source='paper_adj' OR c.source LIKE 'synth_paper:%' OR c.source='synth_r9')"
-        " ORDER BY e.full_name, c.day",
+        " GROUP BY c.employee_id, c.day ORDER BY full_name, c.day",
         (month,),
     ).fetchall()
     return [
-        f"{(r['full_name'] or r['employee_id'])};{r['day']};{r['action']};{r['source']}"
+        f"{(r['full_name'] or r['employee_id'])};{r['day']};{r['action']};{r['sources']}"
         for r in rows
     ]
 
