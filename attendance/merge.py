@@ -110,6 +110,7 @@ def _apply(slot: _Slot, c: sqlite3.Row) -> None:
         return
     if action in ("dayoff", "vacation"):
         slot.state = "Выходной" if action == "dayoff" else "Отпуск"
+        slot.pairs = 0
         slot.cin = None
         slot.cout = None
         slot.worked = None
