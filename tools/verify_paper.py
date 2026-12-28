@@ -15,6 +15,26 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 
+def generated_days_from_corrections(con, month: str) -> list[str]:
+    """Реальный список генерируемых дней: реестр правок утверждённых источников.
+
+    CSV от apply_paper_adjudication пуст, если генерации уже применены локально,
+    поэтому источник истины для манифеста — corrections, а не повторная сверка.
+    """
+    rows = con.execute(
+        "SELECT c.employee_id, c.day, c.action, c.source, e.full_name"
+        " FROM corrections c LEFT JOIN employees e ON e.employee_id = c.employee_id"
+        " WHERE c.month=? AND c.accepted=1"
+        " AND (c.source='paper_adj' OR c.source LIKE 'synth_paper:%' OR c.source='synth_r9')"
+        " ORDER BY e.full_name, c.day",
+        (month,),
+    ).fetchall()
+    return [
+        f"{(r['full_name'] or r['employee_id'])};{r['day']};{r['action']};{r['source']}"
+        for r in rows
+    ]
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--month", required=True)
@@ -53,7 +73,11 @@ def main() -> None:
         check=False,
     )
     print(c.stdout[-800:])
-    lines = [l for l in out.read_text(encoding="utf-8").splitlines()[1:] if l.strip()]
+    from attendance.config import load_settings
+    from attendance.store.db import connect
+
+    con = connect(load_settings().db_path)
+    lines = generated_days_from_corrections(con, a.month)
     print(f"дней к генерации: {len(lines)}")
     for l in lines:
         print("  ", l)
@@ -69,6 +93,8 @@ def main() -> None:
         ),
         "sources": ["paper_adj", "synth_paper:*", "synth_r9"],
         "generated_days": len(lines),
+        "days": lines,
+        "list_source": "corrections (paper_adj / synth_paper:* / synth_r9)",
         "paper": a.paper,
     }
     p = Path(f"data/verified/{a.month}.json")

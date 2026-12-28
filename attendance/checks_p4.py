@@ -80,12 +80,13 @@ def check4_edited(rows: Iterable[FinalRow]) -> list[P4Issue]:
         span = duration_min(r.cin, r.cout)
         if r.pairs <= 1:
             lo, hi = span - 1, span
-            if not lo <= r.worked <= hi:
+            # суточная смена: worked ≈ span + 1440 (R5/R9); HH:MM не отражает переход
+            if not (lo <= r.worked <= hi or span + 1439 <= r.worked <= span + 1440):
                 out.append(
                     P4Issue(
                         r.employee_id,
                         r.day,
-                        f"worked вне [{lo}, {hi}]",
+                        f"worked вне [{lo}, {hi}] или суток",
                         r.worked,
                         span,
                         r.pairs,
