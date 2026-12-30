@@ -45,11 +45,43 @@ def _at(base: datetime, hm: str, next_day: bool = False) -> datetime:
     return d + timedelta(days=1) if next_day else d
 
 
+def _minutes(hm: str) -> int:
+    h, m = (int(x) for x in hm.split(":"))
+    return h * 60 + m
+
+
+def _pair_minutes(ins: list[str], outs: list[str], cross: bool) -> int | None:
+    """Симуляция однопарного дня после вставки: last-in-wins → первый уход после прихода.
+
+    None — валидную пару построить нельзя (бродячий out раньше прихода в тех же сутках).
+    """
+    if not ins or not outs:
+        return None
+    start = max(_minutes(x) for x in ins)
+    vals = [_minutes(x) for x in outs]
+    if cross:
+        return min(vals) + 1440 - start
+    later = [v for v in vals if v >= start]
+    return min(later) - start if later else None
+
+
+def _insert_tolerance() -> int:
+    """Допуск минимальных вставок из config/rules.yaml (вариант B, 30.12.2026)."""
+    from pathlib import Path
+
+    import yaml
+
+    path = Path(__file__).resolve().parents[2] / "config" / "rules.yaml"
+    rules = yaml.safe_load(path.read_text(encoding="utf-8"))
+    return int(rules["writeback"]["min_insert_tolerance_min"])
+
+
 def plan(con: sqlite3.Connection, month: str, rows: list[FinalRow]) -> InsertPlan:
     run_id = uuid.uuid4().hex[:12]
     inserts: list[Insert] = []
     not_pushable: list[tuple[int, str, str]] = []
     year, mon = (int(x) for x in month.split("-"))
+    tol = _insert_tolerance()
 
     for row in rows:
         if row.employee_id >= LOCAL_ONLY_ID_MIN:
@@ -80,12 +112,24 @@ def plan(con: sqlite3.Connection, month: str, rows: list[FinalRow]) -> InsertPla
                 )
             )
         elif ins and not outs:
+            sim = _pair_minutes(ins, [cout_hm], cross)
+            if sim is None or abs(sim - row.worked) > tol:
+                not_pushable.append(
+                    (row.employee_id, day, f"min-out: {sim} vs {row.worked}")
+                )
+                continue
             inserts.append(
                 Insert(
                     row.employee_id, _at(base, cout_hm, cross), 1, "synth_insert", src
                 )
             )
         elif outs and not ins:
+            sim = _pair_minutes([cin_hm], outs, cross)
+            if sim is None or abs(sim - row.worked) > tol:
+                not_pushable.append(
+                    (row.employee_id, day, f"min-in: {sim} vs {row.worked}")
+                )
+                continue
             inserts.append(
                 Insert(row.employee_id, _at(base, cin_hm), 0, "synth_insert", src)
             )
