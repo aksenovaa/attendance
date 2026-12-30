@@ -23,6 +23,11 @@ KEEP_MAX_MIN = 120
 
 
 def workly_pair(con, eid: int, month: str, day: int) -> tuple | None:
+    """Пара дня по хронологии: out должен быть НЕ РАНЬШЕ in.
+
+    Out раньше прихода принадлежит предыдущей смене (бродячий) — эталоном не является.
+    Ночной out на следующих сутки в выборку по дню не попадает (ограничение LIKE).
+    """
     ev = list(
         con.execute(
             "SELECT event_full_date, event_code FROM events_raw"
@@ -34,11 +39,15 @@ def workly_pair(con, eid: int, month: str, day: int) -> tuple | None:
     outs = [e["event_full_date"][11:16] for e in ev if e["event_code"] == 1]
     if not ins or not outs:
         return None
-    a, b = hm_to_min(ins[0]), hm_to_min(outs[-1])
+    a = hm_to_min(ins[0])
+    later = [hm_to_min(o) for o in outs if hm_to_min(o) >= a]
+    if not later:
+        return None
+    b = later[-1]
     raw = b - a
-    if 0 <= raw <= GLITCH_MAX_MIN:  # R1/R4 раньше R5
-        return ("glitch", ins[0], outs[-1], raw)
-    return ("pair", ins[0], outs[-1], raw if raw > 0 else raw + 1440)
+    if raw <= GLITCH_MAX_MIN:  # R1/R4: глюк-пара, не эталон
+        return ("glitch", ins[0], min_to_hm(b), raw)
+    return ("pair", ins[0], min_to_hm(b), raw)
 
 
 def paper_min(r: dict) -> int | None:

@@ -31,6 +31,52 @@ def _source_ok(src: str, allowed: list[str]) -> bool:
     )
 
 
+def _verified_days(month: str) -> set[tuple[str, int]]:
+    """Утверждённые манифестом дни: (ФИО, номер дня). Пусто, если манифеста/days нет."""
+    p = Path(f"data/verified/{month}.json")
+    if not p.exists():
+        return set()
+    out: set[tuple[str, int]] = set()
+    for line in json.loads(p.read_text(encoding="utf-8")).get("days", []):
+        parts = line.split(";")
+        if len(parts) >= 2:
+            out.add((parts[0].strip(), int(parts[1])))
+    return out
+
+
+_NAMES: dict[int, str] = {}
+
+
+def _names() -> dict[int, str]:
+    if not _NAMES:
+        from attendance.config import load_settings
+        from attendance.store.db import connect
+
+        con = connect(load_settings().db_path)
+        _NAMES.update(
+            {
+                r["employee_id"]: r["full_name"].strip()
+                for r in con.execute("SELECT employee_id, full_name FROM employees")
+            }
+        )
+    return _NAMES
+
+
+def _insert_allowed(ins: Insert, month: str, allowed: list[str]) -> bool:
+    """Манифест покрывает ДЕНЬ вставки (или день начала ночной смены), а не только источник."""
+    days = _verified_days(month)
+    if not days:
+        return not ins.source.startswith(PAPER_PREFIXES) or _source_ok(
+            ins.source, allowed
+        )
+    if ins.source == "api":
+        return True
+    name = _names().get(ins.employee_id, str(ins.employee_id))
+    d = ins.event_time.day
+    prev_ok = ins.code == 1 and (name, d - 1) in days  # ночной out за предыдущий день
+    return (name, d) in days or prev_ok
+
+
 LOCATION_DEFAULT = 29384
 
 
@@ -68,11 +114,7 @@ def _event_exists(client: WorklyClient, ins: Insert) -> bool:
 def apply(inserts: list[Insert], settings: Settings, run_id: str, month: str) -> None:
     """Отправляет вставки; уже существующие в Workly события пропускает и пишет в ledger."""
     allowed = _verified_sources(month)
-    blocked = [
-        i
-        for i in inserts
-        if i.source.startswith(PAPER_PREFIXES) and not _source_ok(i.source, allowed)
-    ]
+    blocked = [i for i in inserts if not _insert_allowed(i, month, allowed)]
     if blocked:
         print(f"СТОП: {len(blocked)} вставок из непроверенных бумажных источников.")
         print(
