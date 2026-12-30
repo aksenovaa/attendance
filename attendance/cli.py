@@ -299,6 +299,15 @@ def main() -> None:
     p_dd.add_argument("--source")
     p_dd.add_argument("--confirm", action="store_true")
     p_dd.set_defaults(func=cmd_corrections_dedup)
+    p_bl = sub.add_parser("blanks")
+    p_bl.add_argument("--month")
+    p_bl.add_argument("--kind", choices=["person", "matrix", "both"], default="both")
+    p_bl.add_argument("--shop", choices=["wide", "offset", "all"], default="all")
+    p_bl.add_argument("--employees")
+    p_bl.add_argument("--formats", nargs="+", choices=["pdf", "xlsx"], default=["pdf"])
+    p_bl.add_argument("--spare-rows", type=int, default=5)
+    p_bl.add_argument("--out", default="out")
+    p_bl.set_defaults(func=cmd_blanks)
 
     p_wp = sub.add_parser("writeback-plan")
     p_wp.add_argument("--month", required=True)
@@ -450,6 +459,28 @@ def cmd_corrections_dedup(args: argparse.Namespace) -> None:
         return
     removed = ops.dedup(con, args.month, args.source, confirm=True)
     print(f"удалено дублей: {removed} (tombstone в ledger)")
+
+
+def cmd_blanks(args: argparse.Namespace) -> None:
+    """Пустые бланки на месяц: персональные (B1) и матрица офсета (B2)."""
+    from attendance.report.blanks import BlankOptions, generate, next_month
+
+    settings = load_settings()
+    con = connect(settings.db_path)
+    month = args.month or next_month()
+    o = BlankOptions(
+        month=month,
+        kind=args.kind,
+        shop=args.shop,
+        employees=tuple(
+            s.strip() for s in (args.employees or "").split(",") if s.strip()
+        ),
+        formats=tuple(args.formats),
+        spare_rows=args.spare_rows,
+        out_dir=args.out,
+    )
+    for path in generate(con, o):
+        print("Записано:", path)
 
 
 def cmd_corrections_review(args: argparse.Namespace) -> None:
