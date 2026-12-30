@@ -40,6 +40,60 @@ class BlankOptions:
     out_dir: str = "out"
 
 
+MONTH_RU = {
+    1: "Январь",
+    2: "Февраль",
+    3: "Март",
+    4: "Апрель",
+    5: "Май",
+    6: "Июнь",
+    7: "Июль",
+    8: "Август",
+    9: "Сентябрь",
+    10: "Октябрь",
+    11: "Ноябрь",
+    12: "Декабрь",
+}
+# Порядок фамилий как на бумажном листе офсета (образец декабря 2026)
+MATRIX_ORDER = [
+    "Таланцева",
+    "Коняхина",
+    "Малькова",
+    "Симакова",
+    "Аринаркина",
+    "Тараненко",
+    "Живорыкин",
+    "Карулин",
+    "Григорьев",
+    "Юсов",
+    "Пердмо",
+    "Ковбас",
+    "Шумиков",
+    "Ковалева",
+    "Альфредо",
+    "Руфия",
+    "Углова",
+]
+
+
+def matrix_order(people: list[dict]) -> list[dict]:
+    def key(p: dict) -> tuple[int, str]:
+        for i, surname in enumerate(MATRIX_ORDER):
+            if surname in p["name"]:
+                return (i, p["name"])
+        return (len(MATRIX_ORDER), p["name"])
+
+    return sorted(people, key=key)
+
+
+def month_title(month: str) -> str:
+    y, m = month.split("-")
+    return f"{MONTH_RU[int(m)]} {y}"
+
+
+# Порядок фамилий как на бумажном листе офсета (образец декабря 2026)
+
+
 def next_month() -> str:
     t = datetime.now(ZoneInfo("Europe/Moscow"))
     y, m = (t.year + 1, 1) if t.month == 12 else (t.year, t.month + 1)
@@ -158,7 +212,6 @@ def person_pdf(path: Path, month: str, people: list[dict]) -> None:
         )
         story.append(t)
         story.append(Spacer(1, 2 * mm))
-        story.append(Paragraph(NOTE_B1, small))
         story.append(
             Paragraph(
                 f"Подпись ______________  Дата ____________   "
@@ -183,9 +236,11 @@ def matrix_pdf(path: Path, month: str, people: list[dict], spare: int) -> None:
     )
 
     font = _font()
-    big = ParagraphStyle("b", fontName=font, fontSize=10, leading=13)
-    small = ParagraphStyle("s", fontName=font, fontSize=7.5, leading=10)
+    title = ParagraphStyle(
+        "t", fontName=font, fontSize=20, leading=24, alignment=1, spaceAfter=4
+    )
     days = month_days(month)
+    people = matrix_order(people)
     data = [
         ["Сотрудник"] + [str(d) for d, _ds, _w in days] + ["Итого"],
         ["Неделя"] + [w for _d, _ds, w in days] + [""],
@@ -197,7 +252,7 @@ def matrix_pdf(path: Path, month: str, people: list[dict], spare: int) -> None:
         pagesize=landscape(A4),
         leftMargin=8 * mm,
         rightMargin=8 * mm,
-        topMargin=8 * mm,
+        topMargin=10 * mm,
         bottomMargin=8 * mm,
     )
     t = Table(
@@ -205,29 +260,23 @@ def matrix_pdf(path: Path, month: str, people: list[dict], spare: int) -> None:
         colWidths=[46 * mm] + [7 * mm] * len(days) + [14 * mm],
         rowHeights=[6 * mm] * len(data),
         repeatRows=2,
+        hAlign="CENTER",
     )
-    t.setStyle(
-        TableStyle(
-            [
-                ("FONTNAME", (0, 0), (-1, -1), font),
-                ("FONTSIZE", (0, 0), (-1, -1), 7),
-                ("GRID", (0, 0), (-1, -1), 0.4, colors.grey),
-                ("BACKGROUND", (0, 0), (-1, 1), colors.whitesmoke),
-                ("ALIGN", (1, 0), (-1, -1), "CENTER"),
-                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ]
-        )
-    )
-    doc.build(
-        [
-            Paragraph(f"Бланк табеля — {month} (часы по дням)", big),
-            Spacer(1, 2 * mm),
-            t,
-            Spacer(1, 2 * mm),
-            Paragraph(NOTE_B2, small),
-            Paragraph(f"Форма B2 v1 · {month} · пустых строк: {spare}", small),
-        ]
-    )
+    style = [
+        ("FONTNAME", (0, 0), (-1, -1), font),
+        ("FONTSIZE", (0, 0), (-1, -1), 7),
+        ("GRID", (0, 0), (-1, -1), 0.4, colors.grey),
+        ("BACKGROUND", (0, 0), (-1, 1), colors.whitesmoke),
+        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+    ]
+    for i, (_d, _ds, w) in enumerate(days):
+        if w in ("суб", "вос"):
+            style.append(
+                ("BACKGROUND", (i + 1, 2), (i + 1, -1), colors.HexColor("#EFEFEF"))
+            )
+    t.setStyle(TableStyle(style))
+    doc.build([Paragraph(month_title(month), title), Spacer(1, 3 * mm), t])
 
 
 def _xlsx_style(ws, ncols: int) -> None:
@@ -257,7 +306,6 @@ def person_xlsx(path: Path, month: str, people: list[dict]) -> None:
         for col, w in zip("ABCDEF", (26, 13, 9, 12, 12, 14), strict=True):
             ws.column_dimensions[col].width = w
         ws.append([])
-        ws.append([NOTE_B1])
         ws.append([f"Форма B1 v1 · {month} · id={p['employee_id']}"])
         _xlsx_style(ws, 6)
     wb.save(path)
@@ -265,11 +313,18 @@ def person_xlsx(path: Path, month: str, people: list[dict]) -> None:
 
 def matrix_xlsx(path: Path, month: str, people: list[dict], spare: int) -> None:
     from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
 
     days = month_days(month)
+    people = matrix_order(people)
     wb = Workbook()
     ws = wb.active
     ws.title = "Матрица"
+    ncols = len(days) + 2
+    ws.append([month_title(month)])
+    ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=ncols)
+    ws.cell(row=1, column=1).font = Font(bold=True, size=18)
+    ws.cell(row=1, column=1).alignment = Alignment(horizontal="center")
     ws.append(["Сотрудник"] + [d for d, _ds, _w in days] + ["Итого"])
     ws.append(["Неделя"] + [w for _d, _ds, w in days] + [""])
     for p in people:
@@ -277,10 +332,15 @@ def matrix_xlsx(path: Path, month: str, people: list[dict], spare: int) -> None:
     for _ in range(spare):
         ws.append([""] + [""] * len(days) + [""])
     ws.column_dimensions["A"].width = 26
-    ws.append([])
-    ws.append([NOTE_B2])
-    ws.append([f"Форма B2 v1 · {month}"])
-    _xlsx_style(ws, len(days) + 2)
+    _xlsx_style(ws, ncols)
+    fill = PatternFill("solid", fgColor="EFEFEF")
+    for i, (_d, _ds, w) in enumerate(days):
+        if w in ("суб", "вос"):
+            for row in range(4, ws.max_row + 1):
+                ws.cell(row=row, column=i + 2).fill = fill
+    for c in ws[2]:
+        c.font = Font(bold=True)
+    ws.freeze_panes = "B4"
     ws.page_setup.orientation = "landscape"
     wb.save(path)
 

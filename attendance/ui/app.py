@@ -56,6 +56,7 @@ PAGES = [
     "Закрытие",
     "Журнал",
     "Статус",
+    "Бланки",
     "Действия",
 ]
 
@@ -1221,6 +1222,10 @@ def page_extract(
                         )
 
 
+PAGE_LABELS["Бланки"] = "Пустые бланки"
+HELP_PAGES["Бланки"] = (
+    "Печать пустых форм на следующий месяц: персональные и матрица офсета."
+)
 PAGE_LABELS["Inbox"] = "Очередь решений"
 HELP_PAGES["Inbox"] = (
     "Ежедневная работа: R2 (нет ухода), мультипары, low-правки. Строка → черновик → "
@@ -1341,6 +1346,64 @@ def _inbox_cached(month: str, run_id: str) -> dict:
     return inbox_rows(con, month)
 
 
+def page_blanks(con: sqlite3.Connection, settings: object, month: str) -> None:
+    import subprocess
+    from pathlib import Path as _P
+
+    from attendance.report.blanks import next_month
+
+    st.header("Бланки для самозаполнения")
+    st.caption(
+        "Пустые формы на месяц: персональные (B1) и матрица офсета (B2). БД не изменяется."
+    )
+    m = st.text_input("Месяц (YYYY-MM)", next_month(), key="bl_month")
+    kind = st.selectbox(
+        "Вид",
+        ["both", "person", "matrix"],
+        format_func=lambda v: {
+            "both": "оба",
+            "person": "персональные",
+            "matrix": "матрица офсета",
+        }[v],
+        key="bl_kind",
+    )
+    shop = st.selectbox(
+        "Цех",
+        ["offset", "wide", "all"],
+        format_func=lambda v: {"offset": "Офсет", "wide": "ШФ", "all": "Все"}[v],
+        key="bl_shop",
+    )
+    fmts = st.multiselect("Форматы", ["pdf", "xlsx"], default=["pdf"], key="bl_fmt")
+    spare = st.number_input("Пустых строк в матрице", 0, 20, 5, key="bl_spare")
+    if st.button("Сгенерировать бланки"):
+        cmd = [
+            "attendance",
+            "blanks",
+            "--month",
+            m,
+            "--kind",
+            kind,
+            "--shop",
+            shop,
+            "--spare-rows",
+            str(int(spare)),
+            "--formats",
+            *fmts,
+        ]
+        r = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        st.code(r.stdout + r.stderr)
+        for line in r.stdout.splitlines():
+            if line.startswith("Записано: "):
+                path = _P(line.split(": ", 1)[1].strip())
+                if path.exists():
+                    st.download_button(
+                        f"Скачать {path.name}",
+                        path.read_bytes(),
+                        file_name=path.name,
+                        key=f"dl_{path.name}",
+                    )
+
+
 def main() -> None:
     st.set_page_config(page_title="Табель — Арт Полиграфия", layout="wide")
     settings = load_settings()
@@ -1382,6 +1445,8 @@ def main() -> None:
         page_journal(con, settings, month, names)
     elif page == "Выписка":
         page_extract(con, settings, month, names)
+    elif page == "Бланки":
+        page_blanks(con, settings, month)
     elif page == "Inbox":
         page_inbox(con, settings, month, names)
     else:

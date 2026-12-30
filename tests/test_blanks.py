@@ -1,4 +1,4 @@
-"""Бланки: 6 колонок без Метки, пустые времена, имена не съедаются with_suffix."""
+"""Бланки: 6 колонок без Метки, пустые времена, имена не съедаются, порядок и заголовок матрицы."""
 
 from datetime import date
 from pathlib import Path
@@ -48,6 +48,34 @@ def test_generate_empty_cells(tmp_path):
         assert all(c.value in (None, "") for c in row)
 
     m = load_workbook(paths[1]).active
-    assert m.cell(row=1, column=2).value == 1
-    assert m.cell(row=1, column=32).value == 31
-    assert m.max_row >= 3 + 5  # 2 шапки + сотрудники + 5 пустых строк
+    assert m.cell(row=2, column=2).value == 1  # шапка дней на строке 2 (1 = заголовок)
+    assert m.cell(row=2, column=32).value == 31
+    names = [m.cell(row=r, column=1).value for r in range(4, m.max_row + 1)]
+    assert names[0] == "Тест Офсет"  # матрица только офсет
+    assert "Тест ШФ" not in names
+    assert m.max_row == 3 + 1 + 5  # заголовок+дни+неделя + 1 офсет + 5 резерв
+
+
+def test_matrix_order_and_title(tmp_path):
+    from openpyxl import load_workbook
+
+    con = connect(Path(tmp_path) / "m.sqlite")
+    con.execute(
+        "INSERT INTO employees (employee_id, full_name, shop, exclude_from_timesheet)"
+        " VALUES (1,'Альфредо','offset',0),(2,'Таланцева Наталья','offset',0)"
+    )
+    con.commit()
+    paths = generate(
+        con,
+        BlankOptions(
+            month="2027-01",
+            kind="matrix",
+            shop="offset",
+            formats=("xlsx",),
+            out_dir=str(tmp_path),
+        ),
+    )
+    ws = load_workbook(paths[0]).active
+    assert "Январь 2027" in str(ws.cell(row=1, column=1).value)
+    assert ws.cell(row=4, column=1).value == "Таланцева Наталья"  # порядок как на листе
+    assert ws.cell(row=5, column=1).value == "Альфредо"
