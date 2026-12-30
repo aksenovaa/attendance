@@ -27,7 +27,7 @@ def generated_days_from_corrections(con, month: str) -> list[str]:
         " GROUP_CONCAT(DISTINCT c.source) AS sources, MAX(e.full_name) AS full_name"
         " FROM corrections c LEFT JOIN employees e ON e.employee_id = c.employee_id"
         " WHERE c.month=? AND c.accepted=1"
-        " AND (c.source='paper_adj' OR c.source LIKE 'synth_paper:%' OR c.source='synth_r9')"
+        " AND c.source<>'api' AND c.action NOT IN ('keep','dayoff','glitch','vacation')"
         " GROUP BY c.employee_id, c.day ORDER BY full_name, c.day",
         (month,),
     ).fetchall()
@@ -96,7 +96,7 @@ def main() -> None:
         "sources": ["paper_adj", "synth_paper:*", "synth_r9"],
         "generated_days": len(lines),
         "days": lines,
-        "list_source": "corrections (paper_adj / synth_paper:* / synth_r9)",
+        "list_source": "corrections (source<>api, generating actions)",
         "paper": a.paper,
     }
     p = Path(f"data/verified/{a.month}.json")

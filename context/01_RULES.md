@@ -202,3 +202,9 @@ blanks.roster проверяет PRAGMA table_info(employees): sort_order доб
 Перечисление через пробел → argparse error, отчёты не создаются.
 check-format/report проверять ТОЛЬКО после генерации и сверять mtime файла:
 30.12 П5 отрапортовал «корректен» на CSV от 24.12 — устаревший артефакт не доказательство.
+
+## Манифест: покрытие surfaced-дней (30.12.2026, закрытие дыры гейта)
+Манифест строится из ВСЕХ генерирующих правок месяца: source<>'api' и
+action NOT IN (keep, dayoff, glitch, vacation), уникальные (employee, day).
+Прежний фильтр (paper_adj/synth_paper:*/synth_r9) не покрывал «поверх Выходного»
+из scan/decision-бакетов — 8 дней декабря могли уйти в Workly вне утверждённого списка.
