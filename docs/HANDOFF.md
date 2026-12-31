@@ -45,8 +45,8 @@
 
 ## Проверка «модель тянет контур» (10 минут)
     pytest -q
-    attendance accept_golden --month 2026-11   # ожидание 0
-    attendance accept_golden --month 2026-10   # ожидание 153 (известные отклонения эталона)
+    python tools/accept_golden.py --month 2026-11   # ожидание 0
+    python tools/accept_golden.py --month 2026-10   # ожидание 153 (известные отклонения эталона)
     python tools/compare_paper.py --month 2026-11 --paper data/paper/2026-11_offset_matrix.json | tail -2
 Плюс: один точечный патч по инспекции и один скан на распознавание (low → очередь, не в итог).
 
