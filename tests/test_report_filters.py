@@ -30,9 +30,28 @@ def test_resolve_preset_last():
     assert to == date(2026, 11, 30)
 
 
-def test_resolve_preset_7d():
-    frm, to = resolve_date_range("2026-12", "7d", None, None)
+def test_resolve_preset_7d(monkeypatch):
+    from datetime import date, datetime
+    from zoneinfo import ZoneInfo
+
+    from attendance.report import filters
+
+    fixed = date(2026, 12, 25)
+
+    class _D(date):
+        @classmethod
+        def today(cls):
+            return fixed
+
+    class _DT(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 25, 12, 0, tzinfo=tz or ZoneInfo("Europe/Moscow"))
+
+    monkeypatch.setattr(filters, "datetime", _DT)
+    frm, to = filters.resolve_date_range("2026-12", "7d", None, None)
     assert (to - frm).days == 6
+    assert to == fixed
 
 
 def test_resolve_custom():
@@ -97,3 +116,13 @@ def test_prev_month():
 
     assert prev_month("2026-12") == "2026-11"
     assert prev_month("2026-01") == "2025-12"
+
+
+def test_preset_7d_clamped_to_month_boundary():
+    """Пресет 7d обрезается границами месяца; тест не зависит от текущей даты."""
+    from datetime import date
+
+    frm, to = resolve_date_range("2026-12", "7d", None, None)
+    assert frm >= date(2026, 12, 1)
+    assert to <= date(2026, 12, 31)
+    assert frm <= to
