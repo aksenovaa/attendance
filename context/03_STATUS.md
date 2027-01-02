@@ -1806,3 +1806,18 @@ memory=16GB — лимит WSL; Ollama на Windows использует пам�
 Локальный кандидат qwen4:35b-a3b-q4_K_M: tools+vision+thinking подтверждены; у qwen2.5-coder:7b
 capabilities tools НЕ проверены — проверяется до использования. Критерий выбора: латентность шага
 (<1–2 мин годно, >5 мин → облако), smoke = чтение filters.py с вызовом инструмента.
+
+## Локальный провайдер агента подтверждён 02.01.2027 — мост не нужен
+curl из WSL http://localhost:11434/v1/models отдал 4 модели → networkingMode=mirrored работает,
+OLLAMA_HOST=0.0.0.0 и правило firewall ОТМЕНЕНЫ (порт в LAN не открываем).
+qwen2.5-coder:7b: 7.6B, Q4_K_M, context 32768, capabilities completion+tools+insert (vision нет —
+OCR остаётся отдельным чатом). Расчёт Python по VRAM 22 ГБ: 7b 4.7 ГБ и 1.5b 0.986 ГБ — целиком
+в VRAM; qwen4:35b-a3b-q4_K_M 36 ГБ — split CPU/GPU (медленно, наш OCR ~15 мин).
+Провайдер: облачные пути исчерпаны (QwenCloud — зарубежная карта, ModelScope — телефон РФ,
+Groq отсутствует в меню 0.26.0, OpenRouter карты РФ не принимает) → локальный Ollama через
+Custom Provider (openai-совместимый, baseUrl localhost:11434/v1, envKey-плейсхолдер ollama);
+ProxyAPI (рубли/СБП) — платный fallback при медленном шаге.
+Сессия qwen 0.26.0 стартовала и прервана (^C), провайдер не был настроен; доступно 0.36.1.
+Решение: обновить до 0.36.1 (состояния нет, формат settings совпадёт с docs), настроить два
+локальных профиля (default 7b, heavy 35b), Plan Mode + per-call, smoke на чтение filters.py
+с замером латентности; задача 001 — только после зелёного smoke. Коммит брифинга 33ce3bd.
