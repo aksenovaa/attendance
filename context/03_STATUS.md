@@ -1789,3 +1789,20 @@ pytest-хук остановил коммит правил агент-режим
 Декабрь: закрыт технически (offset 3639:12/305, wide 2244:15/178; комплект 25 сотр., Σ 5883:27/483),
 подготовлен на Диске, в бухгалтерию НЕ отправлен. Январь: events/corrections 0; 01–08.01 по факту
 отметок; первый pull — по команде Андрея.
+
+## Провайдер Qwen Code 02.01.2027 — ModelScope/OpenRouter отпадают, найдены ProxyAPI и локальный путь
+Установка: Node v24.17.0, npm 12.0.2, qwen-code 0.26.0; /ide install — VS Code companion подключён;
+audio-capture install-script оставлен заблокированным (голос не используем); CLI qwen auth removed.
+Меню Third-party: DeepSeek, Grok(xAI), MiniMax, Z.AI, Kimi, Idealab(internal), ModelScope,
+OpenRouter, Requesty — Groq отсутствует. QwenCloud Standard API Key требует оплаты (карта РФ не работает);
+бесплатный Qwen OAuth прекращён 15.04.2026; ModelScope требует телефон — из РФ не проходит.
+Найдено: ProxyAPI — официальная инструкция под Qwen Code (settings.json, api.proxyapi.ru/v1,
+envKey PROXYAPI_API_KEY, security.auth.selectedType=openai), оплата рублями/СБП без VPN;
+альтернатива VseGPT. OpenRouter карты РФ не принимает.
+WSL: networkingMode=mirrored, dnsTunneling=false, memory=16GB, processors=8.
+Следствие: Windows↔WSL доступны через localhost — мост OLLAMA_HOST=0.0.0.0 и правило firewall
+НЕ нужны (прошлый шаг отменён, порт в LAN не открываем); проверка curl обязательна (баги mirrored).
+memory=16GB — лимит WSL; Ollama на Windows использует память Windows (модель 36 GB).
+Локальный кандидат qwen4:35b-a3b-q4_K_M: tools+vision+thinking подтверждены; у qwen2.5-coder:7b
+capabilities tools НЕ проверены — проверяется до использования. Критерий выбора: латентность шага
+(<1–2 мин годно, >5 мин → облако), smoke = чтение filters.py с вызовом инструмента.
