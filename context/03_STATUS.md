@@ -1835,3 +1835,19 @@ QWEN.md подгружен автоматически; ollama ps: 6.6 GB, 100% G
 golden и манифест mtime 31.12 не тронуты, ни одного --confirm/pull/push. Коммит b76513e.
 Следующее: smoke на qwen4:35b (parser есть) с замером; при неудаче — qwen3-coder:30b
 (19 ГБ Q4_K_M, 30.5B/3.3B active, 256K ctx, agentic) или ProxyAPI; иначе задача 001 в чате.
+
+## Пилот агента 02.01.2027 — smoke на 35B ПРОЙДЕН; YOLO-инцидент; VRAM-гипотеза опровергнута
+qwen-code 0.36.1, модель qwen4:35b-a3b-q4_K_M (local, heavy), auth API Key, cwd ~/Projects/attendance.
+Smoke: реальные вызовы Read filters.py и grep -n "_today|ZoneInfo"; ответ — _today() def стр.21,
+тело 22, TZ стр.9, вызов стр.54; «Ничего не менял» ×2. Правки кода агентом не вносились.
+Опровергнуто моё предсказание: ollama ps = 22 GB, 100% GPU, CONTEXT 262144 (не split CPU/GPU);
+размер файла 36 ГБ не определяет размещение. Вариант C (qwen3-coder:30b) отклонён Андреем — не качаем.
+7b не годна (вызов текстом): у qwen4 есть renderer/parser, у 7b только go_template; ctx 7b 32768
+против 262144 у сервера. Решающий фактор не изолирован — не утверждаем.
+ИНЦИДЕНТ: вторая сессия в «Режим YOLO» (Shift+Tab цикличен) — запрещено; возврат в default.
+Наблюдение: клиент 32.8k Context 41–43% used при серверных 262144 → возможен ранний autocompact;
+опциональное выравнивание contextWindowSize=262144 после пилота.
+Терминал: работать в отдельном окне Windows Terminal (профиль Ubuntu/WSL), VS Code — для diff.
+Данные целы: коммит 040eec3 (docs), pytest зелёный; декабрь golden/манифест не тронуты.
+Следующее: задача 001 в default-режиме → приёмка (diff только tests/+filters, pytest ≥121,
+accept_golden 0, mtime 31.12, ни одного --confirm/pull/push).
